@@ -281,7 +281,8 @@ def render() -> None:
     err = st.session_state.get(ERROR)
     cur = st.session_state[STATE]
     if err:
-        st.error(f"**We could not use {err[0]}.** {err[1]}", icon=":material/error:")
+        st.error(f"**We could not use {err[0]}.** {err[1]}\n\nThe results below are still from "
+                 f"{cur['source']}.", icon=":material/error:")
 
     st.space("small")
 
