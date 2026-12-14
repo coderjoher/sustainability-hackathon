@@ -187,7 +187,7 @@ def _columns_table() -> str:
     for c in MODEL_INPUTS:
         label, unit = data.INPUTS[c][0], data.INPUTS[c][1]
         desc[c] = (f"{label} ({unit})" if unit else label, "Recommended")
-    desc[PM10] = ("PM10 dust (µg/m³). Kept in your results but not used: the model forecasts from weather",
+    desc[PM10] = ("PM10 dust (µg/m³). Kept in your results; PM10 is not used by the model",
                   "Not used")
     rows = "".join(
         f"<tr><td>{escape(c)}</td><td>{escape(d)}</td><td>"
