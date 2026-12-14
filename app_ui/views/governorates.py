@@ -24,6 +24,10 @@ IRAQ_OUTLINE = [
     (42.08, 31.10), (40.40, 31.95), (39.20, 32.16), (38.79, 33.38), (41.00, 34.42),
     (41.22, 34.78), (41.38, 35.62), (41.29, 36.36), (41.84, 36.60), (42.36, 37.11),
 ]
+# Rough middle of each governorate (lat, lon). The capitals in data.GOV_COORDS put Ramadi (Anbar)
+# right next to Baghdad, so the bubbles would overlap; the middle of each area reads better.
+GOV_CENTRES = {"Anbar": (33.0, 41.9), "Baghdad": (33.3, 44.4), "Basra": (30.4, 47.4),
+               "Dhi Qar": (31.2, 46.2), "Nineveh": (36.1, 42.7)}
 
 _CSS = """<style>
 .gv-stats{display:grid;grid-template-columns:1fr auto;gap:.35rem .6rem;margin:.2rem 0 0;font-size:.88rem}
@@ -37,6 +41,8 @@ _CSS = """<style>
 .gv-rank .row{display:grid;grid-template-columns:5.2rem 1fr 3rem;align-items:center;gap:.7rem;font-size:.92rem}
 .gv-rank .row span{color:var(--ink)}
 .gv-rank .row b{color:var(--ink);font-weight:600;text-align:right}
+[class*="st-key-card_gov_p_"]{padding:18px 16px}
+[class*="st-key-card_gov_p_"] button p{font-size:.88rem}
 .gv-take{font-size:.95rem;color:var(--ink);margin:.2rem 0 0;line-height:1.45}
 </style>"""
 
@@ -67,13 +73,14 @@ def _map(rates: dict, counts: dict) -> go.Figure:
     fig.add_trace(go.Scatter(x=lons, y=lats, mode="lines", fill="toself", fillcolor=t["surface2"],
                              line=dict(color=t["line"], width=1.5), hoverinfo="skip", showlegend=False))
     names = list(data.GOVERNORATES)
-    xs = [data.GOV_COORDS[n][1] for n in names]
-    ys = [data.GOV_COORDS[n][0] for n in names]
+    pos = {n: GOV_CENTRES.get(n, data.GOV_COORDS[n]) for n in names}
+    xs = [pos[n][1] for n in names]
+    ys = [pos[n][0] for n in names]
     shares = [rates.get(n, 0.0) for n in names]
-    sizes = [18 + 52 * s for s in shares]
+    sizes = [16 + 40 * s for s in shares]
     # Label below for the northern / western cities, above otherwise, so text never collides.
     positions = {"Nineveh": "top center", "Anbar": "bottom center", "Baghdad": "top center",
-                 "Basra": "bottom center", "Dhi Qar": "bottom center"}
+                 "Basra": "bottom center", "Dhi Qar": "middle left"}
     fig.add_trace(go.Scatter(
         x=xs, y=ys, mode="markers+text",
         marker=dict(size=sizes, color=t["storm"], opacity=0.78, line=dict(color=t["surface"], width=2)),
@@ -87,7 +94,7 @@ def _map(rates: dict, counts: dict) -> go.Figure:
     hidden = dict(visible=False, showgrid=False, zeroline=False, fixedrange=True)
     fig.update_layout(**theme.plotly_layout(
         height=430, margin=dict(l=8, r=8, t=8, b=8),
-        xaxis=dict(hidden, range=[38.3, 49.0], scaleanchor="y", scaleratio=0.84),
+        xaxis=dict(hidden, range=[38.3, 49.3], scaleanchor="y", scaleratio=0.84),
         yaxis=dict(hidden, range=[28.6, 37.8]),
     ))
     return fig
@@ -102,11 +109,11 @@ def _bar(x, y, n, colour: str, height: int = 300, xtitle: str = "") -> go.Figure
         customdata=n, hovertemplate="%{x}: %{y:.0%} of %{customdata} records<extra></extra>",
     ))
     fig.update_layout(**theme.plotly_layout(
-        height=height, margin=dict(l=8, r=8, t=24, b=8), showlegend=False,
+        height=height, margin=dict(l=56, r=8, t=24, b=48), showlegend=False,
         yaxis=dict(theme.plotly_layout()["yaxis"], range=[0, 1.12], tickformat=".0%",
-                   title=dict(text="Records with a storm"), fixedrange=True),
+                   title=dict(text="Records with a storm"), fixedrange=True, automargin=True),
         xaxis=dict(theme.plotly_layout()["xaxis"], title=dict(text=xtitle), type="category",
-                   fixedrange=True, showgrid=False),
+                   fixedrange=True, showgrid=False, automargin=True),
     ))
     return fig
 
@@ -141,11 +148,11 @@ def render() -> None:
     with left, st.container(key="card_gov_map"):
         ui.show(ui.heading("Storm share by governorate",
                            "Bubble size shows the share of records with a dust storm. "
-                           "Bubbles sit on each governorate capital."))
+                           "Bubbles sit near the middle of each governorate."))
         st.plotly_chart(_map(rates, counts), theme=None, config=theme.PLOTLY_CONFIG, key="gov_map")
         st.caption("Simplified outline of Iraq, drawn without online map tiles so it works offline.")
     with right, st.container(key="card_gov_rank"):
-        ui.show(ui.heading("Ranking", "From most to least storm-prone. The dark tick marks the Iraq-wide share."))
+        ui.show(ui.heading("Ranking", "From most to least storm-prone. The tick marks the Iraq-wide share."))
         rows = "".join(
             f'<div class="row"><span>{escape(g)}</span>{ui.meter(rates[g], 0, 1, marker=overall, storm=True)}'
             f'<b>{rates[g]:.0%}</b></div>' for g in ranked)
@@ -160,14 +167,16 @@ def render() -> None:
     # ---------- one card per governorate ----------
     st.space("medium")
     ui.show(ui.heading("Governorate profiles",
-                       "Typical (median) weather on the recorded days. Open a forecast to try your own readings."))
+                       "Typical (median) weather on the recorded days. Open a forecast to try your own readings. "
+                       "PM10 is shown for context; the forecast does not use it."))
     st.space("small")
     cols = st.columns(len(data.GOVERNORATES), gap="small")
     for col, name in zip(cols, data.GOVERNORATES):
-        with col, st.container(key=f"card_gov_{_slug(name)}"):
+        with col, st.container(key=f"card_gov_p_{_slug(name)}"):
             stats = ""
             for c in CARD_STATS:
                 label, unit = data.INPUTS[c][0], data.INPUTS[c][1]
+                label = "NDVI" if c == "NDVI_Index" else label
                 u = f"<small>{escape(unit)}</small>" if unit else ""
                 stats += f"<span>{escape(label)}</span><b>{_fmt(c, medians.loc[name, c])}{u}</b>"
             ui.show(f'<div><p class="dw-title">{escape(name)}</p>'
@@ -176,7 +185,7 @@ def render() -> None:
                     f'<p class="dw-sub" style="margin:.5rem 0 .6rem">{counts[name]} records</p>'
                     f'<div class="gv-stats">{stats}</div></div>')
             st.button(f"Forecast for {name}", key=f"gov_fc_{_slug(name)}", on_click=_open_forecast,
-                      args=(name,), icon=":material/arrow_forward:", width="stretch")
+                      args=(name,), width="stretch")
 
     # ---------- when and why ----------
     st.space("medium")

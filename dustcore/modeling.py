@@ -1,20 +1,16 @@
 """Model definition, model selection and evaluation.
 
-The classifier has two branches:
-
-* primary  - used when PM10 is measured. Inputs: weather + NDVI + PM10 + governorate.
-* fallback - used when PM10 is missing. Inputs: weather + NDVI + governorate only.
-
-PM10 separates the two classes almost perfectly, so filling a missing PM10 with
-the median (a "storm-like" value) would mislabel calm days. Routing those rows to
-a model that never relied on PM10 is safer, and the same fallback model lets the
-dashboard forecast from weather alone.
+The model forecasts from weather, vegetation and location only. PM10 is left out
+on purpose: it measures the dust already in the air, so it is almost the answer
+itself (in the training data it separates storm and calm days completely). An
+early-warning model has to work before the dust arrives and where no dust sensor
+exists.
 """
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from sklearn.base import BaseEstimator, ClassifierMixin, clone
+from sklearn.base import clone
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (accuracy_score, confusion_matrix, f1_score,
@@ -26,17 +22,11 @@ from sklearn.pipeline import Pipeline
 from . import config as C
 from .features import ENGINEERED_COLS, make_preprocessor
 
-# Feature sets tried for each branch (governorate is always added, one-hot encoded).
+# Feature sets tried (governorate is always added, one-hot encoded). None contains PM10.
 FEATURE_SETS = {
-    "primary": {
-        "base": C.WEATHER_COLS + [C.PM10],
-        "base+engineered": C.WEATHER_COLS + [C.PM10] + ENGINEERED_COLS,
-    },
-    "fallback": {
-        "base": C.WEATHER_COLS,
-        "base+engineered": C.WEATHER_COLS + ENGINEERED_COLS,
-        "base+engineered+month": C.WEATHER_COLS + ENGINEERED_COLS + ["Month"],
-    },
+    "base": C.WEATHER_COLS,
+    "base+engineered": C.WEATHER_COLS + ENGINEERED_COLS,
+    "base+engineered+month": C.WEATHER_COLS + ENGINEERED_COLS + ["Month"],
 }
 
 
@@ -59,38 +49,6 @@ def candidate_estimators() -> dict:
 
 def make_pipeline_for(estimator, numeric_cols: list[str]) -> Pipeline:
     return Pipeline([("prep", make_preprocessor(numeric_cols)), ("clf", clone(estimator))])
-
-
-class HybridDustClassifier(ClassifierMixin, BaseEstimator):
-    """Routes each row to the primary (PM10 known) or fallback (PM10 missing) pipeline."""
-
-    def __init__(self, primary=None, fallback=None):
-        self.primary = primary
-        self.fallback = fallback
-
-    @staticmethod
-    def uses_fallback(X: pd.DataFrame) -> np.ndarray:
-        return X[C.PM10].isna().to_numpy()
-
-    def fit(self, X: pd.DataFrame, y):
-        y = np.asarray(y)
-        has_pm10 = ~self.uses_fallback(X)
-        self.primary_ = clone(self.primary).fit(X[has_pm10], y[has_pm10])
-        self.fallback_ = clone(self.fallback).fit(X, y)   # every row, PM10 column unused
-        self.classes_ = self.fallback_.classes_
-        return self
-
-    def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
-        proba = np.zeros((len(X), 2))
-        fb = self.uses_fallback(X)
-        if (~fb).any():
-            proba[~fb] = self.primary_.predict_proba(X[~fb])
-        if fb.any():
-            proba[fb] = self.fallback_.predict_proba(X[fb])
-        return proba
-
-    def predict(self, X: pd.DataFrame) -> np.ndarray:
-        return self.classes_[self.predict_proba(X).argmax(axis=1)]
 
 
 def score(y_true, y_pred, y_proba=None) -> dict:
@@ -116,20 +74,13 @@ def cross_validate_model(model, X, y, n_splits=5, n_repeats=3) -> dict:
             for m in ["accuracy", "f1", "roc_auc"]}
 
 
-def compare_candidates(X: pd.DataFrame, y, branch: str) -> pd.DataFrame:
-    """Cross-validate every algorithm x feature set for one branch.
-
-    The primary branch is scored on rows where PM10 is known (the rows it will
-    serve); the fallback branch on all rows, with PM10 withheld from it.
-    """
-    if branch == "primary":
-        keep = X[C.PM10].notna().to_numpy()
-        X, y = X[keep], np.asarray(y)[keep]
+def compare_candidates(X: pd.DataFrame, y) -> pd.DataFrame:
+    """Cross-validate every algorithm x feature set."""
     rows = []
     for order, (model_name, est) in enumerate(candidate_estimators().items()):
-        for fs_order, (fs_name, cols) in enumerate(FEATURE_SETS[branch].items()):
+        for fs_order, (fs_name, cols) in enumerate(FEATURE_SETS.items()):
             cv = cross_validate_model(make_pipeline_for(est, cols), X, y)
-            rows.append({"branch": branch, "model": model_name, "features": fs_name,
+            rows.append({"model": model_name, "features": fs_name,
                          "cv_accuracy": cv["accuracy"]["mean"], "cv_f1": cv["f1"]["mean"],
                          "cv_f1_std": cv["f1"]["std"], "cv_roc_auc": cv["roc_auc"]["mean"],
                          "_order": fs_order * 10 + order})
@@ -142,11 +93,6 @@ def pick_best(table: pd.DataFrame) -> pd.Series:
     return ranked.iloc[0]
 
 
-def build_hybrid(primary_choice: pd.Series, fallback_choice: pd.Series) -> HybridDustClassifier:
-    est = candidate_estimators()
-    return HybridDustClassifier(
-        primary=make_pipeline_for(est[primary_choice["model"]],
-                                  FEATURE_SETS["primary"][primary_choice["features"]]),
-        fallback=make_pipeline_for(est[fallback_choice["model"]],
-                                   FEATURE_SETS["fallback"][fallback_choice["features"]]),
-    )
+def build_model(choice) -> Pipeline:
+    """Unfitted pipeline for a row of the comparison table (needs 'model' and 'features')."""
+    return make_pipeline_for(candidate_estimators()[choice["model"]], FEATURE_SETS[choice["features"]])

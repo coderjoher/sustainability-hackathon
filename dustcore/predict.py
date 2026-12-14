@@ -43,25 +43,20 @@ def predict(records: pd.DataFrame | list[dict] | dict, bundle: dict | None = Non
     """Predict dust storms for raw records.
 
     Accepts a DataFrame, a list of dicts or one dict with any of the dataset
-    columns. Missing or impossible values are handled; without PM10 the
-    weather-only model is used.
+    columns. Missing or impossible values are handled. PM10 is not used.
 
-    Returns one row per input with: Dust_Storm (0/1), Probability, Risk_Level,
-    Model_Used ('primary' | 'fallback').
+    Returns one row per input with: Dust_Storm (0/1), Probability, Risk_Level.
     """
     if isinstance(records, dict):
         records = [records]
     raw = pd.DataFrame(records)
     bundle = bundle or load_bundle()
-    model = bundle["model"]
 
-    X = prepare(raw)
-    proba = model.predict_proba(X)[:, 1]
+    proba = bundle["model"].predict_proba(prepare(raw))[:, 1]
     out = pd.DataFrame({
         C.TARGET: (proba >= 0.5).astype(int),
         "Probability": proba.round(4),
         "Risk_Level": [risk_level(p) for p in proba],
-        "Model_Used": ["fallback" if fb else "primary" for fb in model.uses_fallback(X)],
     }, index=raw.index)
     if C.ID_COL in raw.columns:
         out.insert(0, C.ID_COL, raw[C.ID_COL])

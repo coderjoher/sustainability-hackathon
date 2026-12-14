@@ -11,17 +11,18 @@ import streamlit as st
 from app_ui import components as ui
 from app_ui import data, theme
 from dustcore import config as C
-from dustcore.predict import prepare
+from dustcore.features import add_features
 
 WEATHER = C.WEATHER_COLS                      # the five weather / vegetation inputs
-PM10 = C.PM10
-ALL_INPUTS = WEATHER + [PM10]
 SS = st.session_state
+# Friendly names for engineered model columns, in case the model uses them.
+EXTRA_LABELS = {"Dust_Lift_Index": "Dust lift (wind over bare soil)",
+                "Aridity_Index": "Dryness (temperature minus humidity)", "Month": "Month"}
 
 SCENARIOS = {   # key -> (button label, icon, which training rows to take the median of)
     "calm": ("Calm day", ":material/wb_sunny:", 0),
     "typical": ("Typical day", ":material/partly_cloudy_day:", None),
-    "storm": ("Storm conditions", ":material/storm:", 1),
+    "storm": ("Storm day", ":material/storm:", 1),
 }
 
 ADVICE = {
@@ -54,13 +55,13 @@ CSS = """<style>
 .fc-scale .labels span.r{transform:translateX(-100%)}
 .fc-scale .labels b{color:var(--ink);font-weight:600}
 .fc-rows{display:flex;flex-direction:column;gap:.2rem}
-.fc-row{display:grid;grid-template-columns:minmax(110px,1.1fr) minmax(90px,.8fr) 2fr;gap:.9rem;align-items:center;
-  padding:.55rem 0;border-bottom:1px solid var(--line)}
+.fc-row{display:grid;grid-template-columns:minmax(120px,1.1fr) minmax(80px,.7fr) 1.8fr minmax(96px,.8fr);
+  gap:.9rem;align-items:center;padding:.6rem 0;border-bottom:1px solid var(--line)}
 .fc-row:last-child{border-bottom:none}
 .fc-row .n{font-size:.9rem;color:var(--muted)}
 .fc-row .v{font-size:1.05rem;font-weight:600;color:var(--ink);text-align:right;white-space:nowrap}
 .fc-row .v small{font-size:.8rem;font-weight:500;color:var(--muted);margin-left:.15rem}
-.fc-row .t{font-size:.75rem;color:var(--muted);margin-top:.3rem}
+.fc-row .t{font-size:.8rem;color:var(--muted);margin:0;white-space:nowrap}
 .fc-legend{display:flex;gap:1rem;flex-wrap:wrap;font-size:.8rem;color:var(--muted);margin-top:.2rem}
 .fc-legend i{display:inline-block;vertical-align:middle;margin-right:.35rem}
 .fc-legend .sw{width:22px;height:8px;border-radius:999px;background:var(--calm)}
@@ -70,7 +71,9 @@ CSS = """<style>
 .st-key-fc_scen button{border-radius:999px;background:var(--surface2);border:1px solid var(--line);color:var(--ink)}
 .st-key-fc_scen button:hover{border-color:var(--calm);color:var(--calm)}
 .st-key-fc_governorate button{border-radius:999px}
-@media (max-width:640px){.fc-row{grid-template-columns:1fr auto;gap:.3rem .8rem}.fc-row .m{grid-column:1 / -1}}
+@media (min-width:768px){[data-testid="stColumn"]:has(.st-key-card_fc_inputs){position:sticky;top:1rem;align-self:flex-start}}
+@media (max-width:640px){.fc-row{grid-template-columns:1fr auto;gap:.35rem .8rem}.fc-row .m{grid-column:1 / -1}
+  .fc-row .t{grid-column:1 / -1;margin-top:-.15rem}}
 </style>"""
 
 
@@ -88,17 +91,10 @@ def _scenario_values() -> dict:
             rows = g if cls is None else g[g[C.TARGET] == cls]
             if rows.empty:
                 rows = overall[s]
-            med = rows[ALL_INPUTS].median()
-            fill = overall[s][ALL_INPUTS].median()
-            out[gov][s] = {c: _snap(c, med[c] if pd.notna(med[c]) else fill[c]) for c in ALL_INPUTS}
+            med = rows[WEATHER].median()
+            fill = overall[s][WEATHER].median()
+            out[gov][s] = {c: _snap(c, med[c] if pd.notna(med[c]) else fill[c]) for c in WEATHER}
     return out
-
-
-@st.cache_data
-def _pm10_split() -> tuple[float, float]:
-    """Highest PM10 on a calm day and lowest PM10 on a storm day in the training data."""
-    df = data.train_clean().dropna(subset=[PM10])
-    return float(df.loc[df[C.TARGET] == 0, PM10].max()), float(df.loc[df[C.TARGET] == 1, PM10].min())
 
 
 def _snap(col: str, value: float) -> float:
@@ -123,35 +119,58 @@ def _init_state() -> None:
     if SS.get("fc_governorate") not in data.GOVERNORATES:
         SS["fc_governorate"] = "Baghdad"
     typical = _scenario_values()[SS["fc_governorate"]]["typical"]
-    for col in ALL_INPUTS:            # first visit: start from that governorate's typical day
+    for col in WEATHER:               # first visit: start from that governorate's typical day
         if _key(col) not in SS:
             SS[_key(col)] = typical[col]
-    SS.setdefault("fc_has_pm10", False)
 
 
 # ---------------------------------------------------------------- explanation maths
-def _contributions(record: dict) -> tuple[pd.DataFrame, float]:
-    """Exact logistic regression terms: coefficient x standardized value, governorate grouped."""
-    fb = data.bundle()["model"].fallback_
-    prep, clf = fb.named_steps["prep"], fb.named_steps["clf"]
-    X = prepare(pd.DataFrame([{**record, PM10: None}]))
+def _pipeline():
+    model = data.bundle()["model"]
+    return getattr(model, "fallback_", model)      # tolerate the older two-branch model
+
+
+def _contributions(record: dict) -> tuple[pd.DataFrame, float] | None:
+    """Exact logistic regression terms: coefficient x standardized value, governorate grouped.
+
+    Returns None when the classifier is not linear (no coef_)."""
+    pipe = _pipeline()
+    prep, clf = pipe.named_steps["prep"], pipe.named_steps["clf"]
+    if not hasattr(clf, "coef_"):
+        return None
+    numeric = list(prep.transformers_[0][2])
+    X = add_features(pd.DataFrame([record]))
+    for col in numeric + [C.GOV_COL]:
+        if col not in X.columns:
+            X[col] = np.nan
     z = prep.transform(X)
-    z = np.asarray(z.toarray() if hasattr(z, "toarray") else z)[0]
-    terms = clf.coef_[0] * z
-    names = list(prep.get_feature_names_out())
+    z = np.asarray(z.toarray() if hasattr(z, "toarray") else z, dtype=float)[0]
+    terms = np.asarray(clf.coef_).ravel() * z
     rows = []
-    for col in WEATHER:
-        label, unit, *_ = data.INPUTS[col]
-        rows.append({"col": col, "label": f"{label} ({_fmt(col, record[col])})",
-                     "value": float(terms[names.index(f"num__{col}")])})
-    loc = sum(float(t) for n, t in zip(names, terms) if n.startswith("gov__"))
-    rows.append({"col": C.GOV_COL, "label": f"Location ({record[C.GOV_COL]})", "value": loc})
-    return pd.DataFrame(rows), float(clf.intercept_[0])
+    for i, col in enumerate(numeric):           # numeric block comes first in the ColumnTransformer
+        if col in data.INPUTS:
+            label = f"{data.INPUTS[col][0]}<br><span style='color:{theme.tokens()['muted']}'>{_fmt(col, record[col])}</span>"
+        else:
+            label = EXTRA_LABELS.get(col, col.replace("_", " "))
+        rows.append({"col": col, "label": label, "value": float(terms[i])})
+    rows.append({"col": C.GOV_COL, "label": f"Location<br><span style='color:{theme.tokens()['muted']}'>{record[C.GOV_COL]}</span>",
+                 "value": float(terms[len(numeric):].sum())})
+    return pd.DataFrame(rows), float(np.ravel(clf.intercept_)[0])
+
+
+def _pct(p: float) -> str:
+    """Percentage text that never claims certainty."""
+    v = p * 100
+    if v > 99:
+        return "&gt;99"
+    if v < 1:
+        return "&lt;1"
+    return f"{v:.0f}"
 
 
 def _fmt(col: str, v: float, unit: bool = True) -> str:
     _, u, *_ = data.INPUTS[col]
-    s = f"{v:.2f}" if col == "NDVI_Index" else (f"{v:.0f}" if col == PM10 else f"{v:g}")
+    s = f"{v:.2f}" if col == "NDVI_Index" else f"{v:g}"
     return f"{s} {u}" if unit and u else s
 
 
@@ -166,10 +185,7 @@ def render() -> None:
     res = data.run_predict(record).iloc[0]
     with right:
         _hero(record, res)
-        if res["Model_Used"] == "fallback":
-            _why_fallback(record, float(res["Probability"]))
-        else:
-            _why_primary(record)
+        _why(record, float(res["Probability"]))
         _compare(record)
 
 
@@ -194,42 +210,30 @@ def _inputs_card() -> dict:
             hint = ("How green the ground is, from satellite images. 0 = bare soil or sand, "
                     "1 = dense vegetation." if col == "NDVI_Index" else None)
             record[col] = st.slider(f"{label} ({unit})" if unit else label, lo, hi, step=step,
-                                    format=fmt + (f" {unit}" if unit else ""), key=_key(col), help=hint,
+                                    format=fmt + (f" {unit.replace('%', '%%')}" if unit else ""), key=_key(col), help=hint,
                                     persist_state="session")
 
-        st.space("small")
-        has_pm10 = st.toggle("I have a PM10 dust reading", key="fc_has_pm10", persist_state="session")
-        st.html('<p class="fc-note">PM10 is the amount of fine dust in the air. With a reading the result is '
-                'near-certain; without one it is estimated from the weather alone.</p>')
-        label, unit, lo, hi, step = data.INPUTS[PM10]
-        if has_pm10:
-            record[PM10] = st.slider(f"{label} ({unit})", lo, hi, step=step, format=f"%.0f {unit}",
-                                     key=_key(PM10), persist_state="session",
-                                     help="Fine dust particles per cubic metre of air, from an air quality station.")
     return record
 
 
 def _hero(record: dict, res: pd.Series) -> None:
     gov, p, level = record[C.GOV_COL], float(res["Probability"]), res["Risk_Level"]
-    primary = res["Model_Used"] == "primary"
-    chip = ui.chip("Based on the PM10 reading" if primary else "Weather-only estimate, no PM10 reading")
-    pct = p * 100
     with st.container(key="hero_fc_result"):
         ui.show(f"""
-<div class="fc-hero-top"><p class="dw-eyebrow">Dust storm risk today, {escape(gov)}</p>{chip}</div>
+<div class="fc-hero-top"><p class="dw-eyebrow">Dust storm risk today, {escape(gov)}</p></div>
 <div class="fc-hero-main">
-  <div><div class="dw-big">{pct:.0f}<small>%</small></div><p class="cap">chance of a dust storm</p></div>
+  <div><div class="dw-big">{_pct(p)}<small>%</small></div><p class="cap">chance of a dust storm</p></div>
   <div style="margin-bottom:.55rem">{ui.risk_pill(level)}</div>
 </div>
 <p class="fc-say">A dust storm is {VERDICT[level]} in {escape(gov)} with these conditions.</p>
 <div class="dw-inset fc-advice"><b>What to do</b><span>{escape(ADVICE[level])}</span></div>
-{_prob_scale(pct)}""")
+{_prob_scale(p)}""")
 
 
-def _prob_scale(pct: float) -> str:
-    pct = max(0.0, min(100.0, pct))
+def _prob_scale(p: float) -> str:
+    pct = max(0.0, min(100.0, p * 100))
     return f"""
-<div class="fc-scale" role="img" aria-label="Chance {pct:.0f} percent. Low below 40, moderate 40 to 75, high from 75.">
+<div class="fc-scale" role="img" aria-label="Chance {_pct(p)} percent. Low below 40, moderate 40 to 75, high from 75.">
   <div class="track"><div class="fill" style="width:{pct:.1f}%"></div></div>
   <div class="tick" style="left:40%"></div><div class="tick" style="left:75%"></div>
   <div class="dot" style="left:{pct:.1f}%"></div>
@@ -237,29 +241,36 @@ def _prob_scale(pct: float) -> str:
     <span class="l" style="left:0">0%<br>Low</span>
     <span style="left:40%"><b>40%</b><br>Moderate from here</span>
     <span style="left:75%"><b>75%</b><br>High</span>
-    <span class="r" style="left:100%">100%</span>
   </div>
 </div>"""
 
 
-def _why_fallback(record: dict, p: float) -> None:
+def _why(record: dict, p: float) -> None:
     t = theme.tokens()
-    contrib, _ = _contributions(record)
+    result = _contributions(record)
+    if result is None:
+        with st.container(key="card_fc_why"):
+            ui.show(ui.heading("Why this result", "The model combines all five readings and the location. "
+                               "Its inner workings cannot be split into simple per-reading effects, so see "
+                               "the comparison below for how today differs from a typical day."))
+        return
+    contrib, intercept = result
+    base = 1 / (1 + np.exp(-intercept))
     contrib = contrib.reindex(contrib["value"].abs().sort_values().index)   # biggest at the top
     top = contrib.iloc[-1]
     with st.container(key="card_fc_why"):
         ui.show(ui.heading("Why this result",
                            "How much each reading pushes the risk up or down, compared with an average "
-                           "day in all past records.", eyebrow="Weather-only estimate"))
+                           "day in all past records."))
         colors = [t["storm"] if v > 0 else t["calm"] for v in contrib["value"]]
         fig = go.Figure(go.Bar(
             x=contrib["value"], y=contrib["label"], orientation="h", marker=dict(color=colors, line_width=0),
             text=[f"{v:+.1f}" for v in contrib["value"]], textposition="outside", cliponaxis=False,
             textfont=dict(color=t["ink"], size=12),
-            hovertemplate="%{y}<br>%{x:+.2f}<extra></extra>"))
-        lim = max(0.5, float(contrib["value"].abs().max())) * 1.3
+            hovertemplate="%{x:+.2f}<extra></extra>"))
+        lim = max(0.5, float(contrib["value"].abs().max())) * 1.45
         fig.update_layout(**theme.plotly_layout(
-            height=60 + 40 * len(contrib), margin=dict(l=8, r=8, t=8, b=36), showlegend=False, bargap=0.45,
+            height=60 + 48 * len(contrib), margin=dict(l=8, r=8, t=8, b=36), showlegend=False, bargap=0.45,
             xaxis=dict(range=[-lim, lim], zeroline=True, zerolinecolor=t["muted"], zerolinewidth=1,
                        gridcolor=t["line"], tickfont=dict(color=t["muted"], size=11),
                        title=dict(text="← lowers the risk      raises the risk →",
@@ -267,8 +278,9 @@ def _why_fallback(record: dict, p: float) -> None:
             yaxis=dict(tickfont=dict(color=t["ink"], size=12.5), automargin=True, showgrid=False)))
         st.plotly_chart(fig, theme=None, config=theme.PLOTLY_CONFIG, key="fc_contrib_chart")
         ui.show(f'<p class="fc-lead">{escape(_driver_sentence(top, record))}</p>'
-                '<p class="fc-note">Orange bars raise the risk, blue bars lower it. The numbers are the '
-                'model\'s own weights times how unusual each reading is, so bigger means more influence.</p>')
+                f'<p class="fc-note">An average day starts at {_pct(base)}%. Orange bars raise that chance, '
+                f'blue bars lower it, and together they bring it to {_pct(p)}%. Each number is the '
+                'model\'s weight for that reading times how far the reading is from average.</p>')
 
 
 def _driver_sentence(top: pd.Series, record: dict) -> str:
@@ -277,50 +289,18 @@ def _driver_sentence(top: pd.Series, record: dict) -> str:
         gov = record[C.GOV_COL]
         return (f"The biggest factor is the location: dust storms are {'common' if up else 'less common'} "
                 f"in {gov}, which {'raises' if up else 'lowers'} the risk.")
+    if top["col"] not in data.INPUTS:
+        name = EXTRA_LABELS.get(top["col"], top["col"]).lower()
+        return f"The biggest factor is {name}, which {'raises' if up else 'lowers'} the risk the most."
     label = data.INPUTS[top["col"]][0].lower()
     return (f"The biggest factor is {label}: at {_fmt(top['col'], record[top['col']])} it "
             f"{'raises' if up else 'lowers'} the risk the most.")
 
 
-def _why_primary(record: dict) -> None:
-    calm_max, storm_min = _pm10_split()
-    _, unit, lo, hi, _ = data.INPUTS[PM10]
-    v = float(record[PM10])
-    if v <= calm_max:
-        where = "inside the calm range"
-    elif v >= storm_min:
-        where = "inside the storm range"
-    else:
-        where = "in the narrow gap between the two ranges, where past records give no clear answer"
-    pos = lambda x: max(0.0, min(100.0, (x - lo) / (hi - lo) * 100))  # noqa: E731
-    a, b, m = pos(calm_max), pos(storm_min), pos(v)
-    with st.container(key="card_fc_why"):
-        ui.show(ui.heading("Why this result",
-                           "With a PM10 reading, the dust level decides.", eyebrow="Based on the PM10 reading"))
-        ui.show(f"""
-<p class="fc-lead">In past records every calm day had PM10 at or below <b>{calm_max:.0f} {unit}</b> and
-every storm day at or above <b>{storm_min:.0f} {unit}</b>. Your reading of <b>{v:.0f} {unit}</b> is {where}.</p>
-<div class="fc-scale" role="img" aria-label="PM10 scale with calm and storm ranges">
-  <div class="track">
-    <div class="zone" style="left:0;width:{a:.1f}%;background:color-mix(in srgb,var(--calm) 55%,transparent)"></div>
-    <div class="zone" style="left:{b:.1f}%;right:0;background:color-mix(in srgb,var(--storm) 55%,transparent)"></div>
-  </div>
-  <div class="dot" style="left:{m:.1f}%"></div>
-  <div class="labels">
-    <span class="l" style="left:0">{lo:.0f}<br>Calm days</span>
-    <span style="left:{a:.1f}%;transform:translateX(-100%);text-align:right"><b>{calm_max:.0f}</b></span>
-    <span style="left:{b:.1f}%;transform:none"><b>{storm_min:.0f}</b></span>
-    <span class="r" style="left:100%;text-align:right">{hi:.0f} {unit}<br>Storm days</span>
-  </div>
-</div>
-<p class="fc-note">The weather sliders still matter when there is no PM10 reading. Turn the toggle off to see
-the weather-only estimate.</p>""")
-
-
 def _compare(record: dict) -> None:
     gov = record[C.GOV_COL]
     typical = _scenario_values()[gov]["typical"]
-    cols = WEATHER + ([PM10] if PM10 in record else [])
+    cols = WEATHER
     rows = []
     for col in cols:
         label, unit, lo, hi, _ = data.INPUTS[col]
@@ -328,8 +308,8 @@ def _compare(record: dict) -> None:
         u = f"<small>{escape(unit)}</small>" if unit else ""
         rows.append(f"""<div class="fc-row"><span class="n">{escape(label)}</span>
 <span class="v">{escape(_fmt(col, v, unit=False))}{u}</span>
-<div class="m">{ui.meter(v, lo, hi, marker=typical[col], storm=col == PM10)}
-<p class="t">Typical: {escape(_fmt(col, typical[col]))}</p></div></div>""")
+<div class="m">{ui.meter(v, lo, hi, marker=typical[col])}</div>
+<p class="t">Typical {escape(_fmt(col, typical[col]))}</p></div>""")
     with st.container(key="card_fc_compare"):
         ui.show(ui.heading(f"Compared with a typical day in {gov}",
                            "Your readings next to the middle value of past records there."))

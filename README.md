@@ -17,12 +17,10 @@ from weather and environmental readings, with an interactive app to try it.
 
 | Evaluation | Rows | Accuracy | F1-Score |
 |---|---|---|---|
-| Hold-out validation (20 %, never used for training or model selection) | 100 | **1.000** | **1.000** |
-| Cross-validation of the full model (5 folds × 5 repeats) | 500 | **0.997** ± 0.005 | **0.997** ± 0.004 |
-| Stress test: PM10 hidden from every validation row (weather only) | 100 | 0.900 | 0.922 |
+| Hold-out validation (20 %, never used for training or model selection) | 100 | **0.900** | **0.922** |
+| Cross-validation of the final model (5 folds × 5 repeats) | 500 | **0.900** ± 0.025 | **0.921** ± 0.019 |
 
-The first two rows describe the submitted model. The third row shows how well the
-weather-only branch forecasts when no PM10 reading exists.
+Hold-out precision 0.908, recall 0.937, ROC-AUC 0.970.
 
 ## The data
 
@@ -54,34 +52,34 @@ Extreme but possible values (for example 59.7 °C in Basra) are kept. The limits
 ## 3. Model
 
 **Key finding of the EDA:** in this dataset `PM10` separates the classes completely
-(every calm record ≤ 289.8 µg/m³, every storm record ≥ 325.1 µg/m³). So the hard records are the
-ones where PM10 is **missing**. Filling a missing PM10 with the median (about 490, a storm-like
-value) would label almost all of them as storms.
+(every calm record ≤ 289.8 µg/m³, every storm record ≥ 325.1 µg/m³). PM10 measures the dust that is
+already in the air, so a model that uses it only reads the dust sensor. That is detection, not forecasting.
 
-The classifier therefore has two branches:
+**Decision:** PM10 is left out of the model. The forecast uses temperature, humidity, wind speed,
+pressure, vegetation (NDVI) and the governorate, so it works before the dust arrives and where no dust
+sensor exists. The scores are lower than a PM10-based model would get, and they are the honest measure of
+forecasting skill.
 
-| Branch | Used when | Inputs | Algorithm (selected by CV) | CV F1 |
-|---|---|---|---|---|
-| Primary | PM10 is measured | weather + NDVI + PM10 + governorate | Random Forest | 1.000 |
-| Fallback | PM10 is missing | weather + NDVI + governorate | Logistic Regression | 0.930 |
+Four algorithms were compared with 5-fold cross-validation repeated 3 times on the training split:
 
-Four algorithms were compared for each branch (Logistic Regression, KNN, Random Forest, XGBoost)
-with 5-fold cross-validation repeated 3 times on the training split:
-
-| Algorithm | Primary branch F1 | Fallback branch F1 |
+| Algorithm | CV Accuracy | CV F1 |
 |---|---|---|
-| Logistic Regression | 0.991 | **0.930** |
-| KNN | 0.979 | 0.905 |
-| Random Forest | **1.000** | 0.897 |
-| XGBoost | 0.998 | 0.906 |
+| **Logistic Regression** (selected) | **0.911** | **0.930** |
+| XGBoost | 0.881 | 0.906 |
+| KNN | 0.880 | 0.905 |
+| Random Forest | 0.869 | 0.897 |
+
+Logistic Regression wins: with about 400 training rows the simple linear model generalises better than
+the tree ensembles, and its coefficients explain every forecast in the app.
 
 **Leakage controls:** duplicates removed before the split, stratified 80/20 split, model selection on
-the training part only, hold-out used once, all preprocessing fitted inside the folds.
+the training part only, hold-out used once, all preprocessing fitted inside the folds, `Record_ID` and
+`PM10` not used as features.
 
 ## 4. Predictions file
 
 [`submission_track1.csv`](submission_track1.csv) has exactly two columns, `Record_ID` and `Dust_Storm`,
-one row per test record (100 rows, 65 predicted storms). The track guide asks for this file name;
+one row per test record (100 rows, 68 predicted storms). The track guide asks for this file name;
 the hackathon website mentions `predictions.csv`, so an identical copy is provided under that name.
 
 ## The app
@@ -141,7 +139,7 @@ dustcore/                 Core package shared by the notebook, the script and th
   config.py               Column names, valid ranges, governorate spellings
   cleaning.py             Duplicates, names, impossible values
   features.py             Engineered features, encoding and scaling
-  modeling.py             Two-branch classifier, model comparison, metrics
+  modeling.py             Model definition, model comparison, metrics
   pipeline.py             End-to-end training run
   predict.py              Prediction API for raw records
 scripts/train.py          Train, evaluate and write the submission
@@ -156,7 +154,7 @@ models/, reports/         Saved model and metrics
 
 - **تنظيف البيانات:** حذف 12 سجلاً مكرراً، توحيد 24 صيغة لكتابة أسماء المحافظات إلى 5 أسماء، تحويل القيم غير المنطقية (مثل حرارة 210 درجة أو رطوبة سالبة) إلى قيم مفقودة، ثم تعويض القيم المفقودة بالوسيط داخل مسار النموذج لمنع تسرب البيانات.
 - **هندسة الميزات:** ترميز المحافظة بطريقة One-Hot Encoding وتوحيد المقاييس باستخدام StandardScaler.
-- **النموذج:** نموذج بفرعين. Random Forest عند توفر قراءة PM10، و Logistic Regression يعتمد على الطقس والغطاء النباتي والمحافظة عند غياب قراءة PM10.
-- **النتائج:** الدقة (Accuracy) 100% و F1-Score 100% على بيانات التحقق (20%)، و 99.7% في التحقق المتقاطع. عند إخفاء PM10 تماماً: الدقة 90% و F1 92%.
+- **النموذج:** Logistic Regression يعتمد على الطقس والغطاء النباتي والمحافظة. تم استبعاد PM10 عمداً لأنه قياس مباشر للغبار الموجود في الهواء، ونظام الإنذار المبكر يجب أن يعمل قبل وصول الغبار.
+- **النتائج:** الدقة (Accuracy) 90% و F1-Score 92% على بيانات التحقق (20%)، ونفس المستوى تقريباً في التحقق المتقاطع.
 - **ملف التوقعات:** `submission_track1.csv` يحتوي على العمودين `Record_ID` و `Dust_Storm`.
 - **الواجهة التفاعلية:** تطبيق Streamlit بالوضعين الفاتح والداكن لتجربة النموذج وعرض النتائج.

@@ -58,13 +58,15 @@ def test_submission_file_format():
     assert sub.equals(pd.read_csv(C.PREDICTIONS_PATH))
 
 
-def test_predict_routes_by_pm10():
+def test_predict_ignores_pm10():
     base = {C.GOV_COL: "Anbar", "Temperature_C": 40, "Humidity_Pct": 15,
             "Wind_Speed_kmh": 35, "Pressure_hPa": 1004, "NDVI_Index": 0.08}
     out = predict([{**base, C.PM10: 900}, {**base, C.PM10: 80}, base])
-    assert list(out["Model_Used"]) == ["primary", "primary", "fallback"]
-    assert list(out[C.TARGET][:2]) == [1, 0]
+    assert out["Probability"].nunique() == 1
     assert out["Probability"].between(0, 1).all()
+    calm = predict({C.GOV_COL: "Nineveh", "Temperature_C": 25, "Humidity_Pct": 45,
+                    "Wind_Speed_kmh": 8, "Pressure_hPa": 1012, "NDVI_Index": 0.45})
+    assert out.loc[0, C.TARGET] == 1 and calm.loc[0, C.TARGET] == 0
 
 
 def test_predict_handles_sparse_and_dirty_input():

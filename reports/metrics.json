@@ -1,5 +1,5 @@
 {
-  "trained_at": "2026-12-14T07:55:50+00:00",
+  "trained_at": "2026-12-14T08:10:46+00:00",
   "cleaning": {
     "rows_in": 512,
     "duplicates_removed": 12,
@@ -34,292 +34,142 @@
     "rows_out": 500
   },
   "selected": {
-    "primary": {
-      "model": "Random Forest",
-      "features": "base",
-      "cv_f1": 1.0,
-      "cv_accuracy": 1.0
-    },
-    "fallback": {
+    "model": "Logistic Regression",
+    "features": "base",
+    "cv_f1": 0.9297410579793474,
+    "cv_accuracy": 0.9108333333333332
+  },
+  "candidates": [
+    {
       "model": "Logistic Regression",
       "features": "base",
-      "cv_f1": 0.9297410579793474,
-      "cv_accuracy": 0.9108333333333332
+      "cv_accuracy": 0.9108,
+      "cv_f1": 0.9297,
+      "cv_f1_std": 0.0184,
+      "cv_roc_auc": 0.9726
+    },
+    {
+      "model": "Logistic Regression",
+      "features": "base+engineered",
+      "cv_accuracy": 0.9067,
+      "cv_f1": 0.9264,
+      "cv_f1_std": 0.0198,
+      "cv_roc_auc": 0.9722
+    },
+    {
+      "model": "Logistic Regression",
+      "features": "base+engineered+month",
+      "cv_accuracy": 0.9083,
+      "cv_f1": 0.9274,
+      "cv_f1_std": 0.0189,
+      "cv_roc_auc": 0.9717
+    },
+    {
+      "model": "KNN",
+      "features": "base",
+      "cv_accuracy": 0.88,
+      "cv_f1": 0.9047,
+      "cv_f1_std": 0.0331,
+      "cv_roc_auc": 0.9545
+    },
+    {
+      "model": "KNN",
+      "features": "base+engineered",
+      "cv_accuracy": 0.8858,
+      "cv_f1": 0.9098,
+      "cv_f1_std": 0.0237,
+      "cv_roc_auc": 0.9595
+    },
+    {
+      "model": "KNN",
+      "features": "base+engineered+month",
+      "cv_accuracy": 0.8875,
+      "cv_f1": 0.9117,
+      "cv_f1_std": 0.0303,
+      "cv_roc_auc": 0.9558
+    },
+    {
+      "model": "Random Forest",
+      "features": "base",
+      "cv_accuracy": 0.8692,
+      "cv_f1": 0.8968,
+      "cv_f1_std": 0.0311,
+      "cv_roc_auc": 0.9453
+    },
+    {
+      "model": "Random Forest",
+      "features": "base+engineered",
+      "cv_accuracy": 0.8775,
+      "cv_f1": 0.9049,
+      "cv_f1_std": 0.0241,
+      "cv_roc_auc": 0.9493
+    },
+    {
+      "model": "Random Forest",
+      "features": "base+engineered+month",
+      "cv_accuracy": 0.8733,
+      "cv_f1": 0.9017,
+      "cv_f1_std": 0.0265,
+      "cv_roc_auc": 0.9494
+    },
+    {
+      "model": "XGBoost",
+      "features": "base",
+      "cv_accuracy": 0.8808,
+      "cv_f1": 0.9058,
+      "cv_f1_std": 0.0317,
+      "cv_roc_auc": 0.9457
+    },
+    {
+      "model": "XGBoost",
+      "features": "base+engineered",
+      "cv_accuracy": 0.8683,
+      "cv_f1": 0.8966,
+      "cv_f1_std": 0.0293,
+      "cv_roc_auc": 0.9455
+    },
+    {
+      "model": "XGBoost",
+      "features": "base+engineered+month",
+      "cv_accuracy": 0.8758,
+      "cv_f1": 0.9025,
+      "cv_f1_std": 0.0255,
+      "cv_roc_auc": 0.9462
     }
-  },
-  "candidates": {
-    "primary": [
-      {
-        "branch": "primary",
-        "model": "Logistic Regression",
-        "features": "base",
-        "cv_accuracy": 0.9887,
-        "cv_f1": 0.991,
-        "cv_f1_std": 0.0091,
-        "cv_roc_auc": 0.9994
-      },
-      {
-        "branch": "primary",
-        "model": "Logistic Regression",
-        "features": "base+engineered",
-        "cv_accuracy": 0.9887,
-        "cv_f1": 0.991,
-        "cv_f1_std": 0.0091,
-        "cv_roc_auc": 0.999
-      },
-      {
-        "branch": "primary",
-        "model": "KNN",
-        "features": "base",
-        "cv_accuracy": 0.9739,
-        "cv_f1": 0.9788,
-        "cv_f1_std": 0.0221,
-        "cv_roc_auc": 0.9979
-      },
-      {
-        "branch": "primary",
-        "model": "KNN",
-        "features": "base+engineered",
-        "cv_accuracy": 0.9773,
-        "cv_f1": 0.9819,
-        "cv_f1_std": 0.0141,
-        "cv_roc_auc": 0.9971
-      },
-      {
-        "branch": "primary",
-        "model": "Random Forest",
-        "features": "base",
-        "cv_accuracy": 1.0,
-        "cv_f1": 1.0,
-        "cv_f1_std": 0.0,
-        "cv_roc_auc": 1.0
-      },
-      {
-        "branch": "primary",
-        "model": "Random Forest",
-        "features": "base+engineered",
-        "cv_accuracy": 1.0,
-        "cv_f1": 1.0,
-        "cv_f1_std": 0.0,
-        "cv_roc_auc": 1.0
-      },
-      {
-        "branch": "primary",
-        "model": "XGBoost",
-        "features": "base",
-        "cv_accuracy": 0.9974,
-        "cv_f1": 0.9979,
-        "cv_f1_std": 0.0041,
-        "cv_roc_auc": 1.0
-      },
-      {
-        "branch": "primary",
-        "model": "XGBoost",
-        "features": "base+engineered",
-        "cv_accuracy": 0.9974,
-        "cv_f1": 0.9979,
-        "cv_f1_std": 0.0041,
-        "cv_roc_auc": 1.0
-      }
-    ],
-    "fallback": [
-      {
-        "branch": "fallback",
-        "model": "Logistic Regression",
-        "features": "base",
-        "cv_accuracy": 0.9108,
-        "cv_f1": 0.9297,
-        "cv_f1_std": 0.0184,
-        "cv_roc_auc": 0.9726
-      },
-      {
-        "branch": "fallback",
-        "model": "Logistic Regression",
-        "features": "base+engineered",
-        "cv_accuracy": 0.9067,
-        "cv_f1": 0.9264,
-        "cv_f1_std": 0.0198,
-        "cv_roc_auc": 0.9722
-      },
-      {
-        "branch": "fallback",
-        "model": "Logistic Regression",
-        "features": "base+engineered+month",
-        "cv_accuracy": 0.9083,
-        "cv_f1": 0.9274,
-        "cv_f1_std": 0.0189,
-        "cv_roc_auc": 0.9717
-      },
-      {
-        "branch": "fallback",
-        "model": "KNN",
-        "features": "base",
-        "cv_accuracy": 0.88,
-        "cv_f1": 0.9047,
-        "cv_f1_std": 0.0331,
-        "cv_roc_auc": 0.9545
-      },
-      {
-        "branch": "fallback",
-        "model": "KNN",
-        "features": "base+engineered",
-        "cv_accuracy": 0.8858,
-        "cv_f1": 0.9098,
-        "cv_f1_std": 0.0237,
-        "cv_roc_auc": 0.9595
-      },
-      {
-        "branch": "fallback",
-        "model": "KNN",
-        "features": "base+engineered+month",
-        "cv_accuracy": 0.8875,
-        "cv_f1": 0.9117,
-        "cv_f1_std": 0.0303,
-        "cv_roc_auc": 0.9558
-      },
-      {
-        "branch": "fallback",
-        "model": "Random Forest",
-        "features": "base",
-        "cv_accuracy": 0.8692,
-        "cv_f1": 0.8968,
-        "cv_f1_std": 0.0311,
-        "cv_roc_auc": 0.9453
-      },
-      {
-        "branch": "fallback",
-        "model": "Random Forest",
-        "features": "base+engineered",
-        "cv_accuracy": 0.8775,
-        "cv_f1": 0.9049,
-        "cv_f1_std": 0.0241,
-        "cv_roc_auc": 0.9493
-      },
-      {
-        "branch": "fallback",
-        "model": "Random Forest",
-        "features": "base+engineered+month",
-        "cv_accuracy": 0.8733,
-        "cv_f1": 0.9017,
-        "cv_f1_std": 0.0265,
-        "cv_roc_auc": 0.9494
-      },
-      {
-        "branch": "fallback",
-        "model": "XGBoost",
-        "features": "base",
-        "cv_accuracy": 0.8808,
-        "cv_f1": 0.9058,
-        "cv_f1_std": 0.0317,
-        "cv_roc_auc": 0.9457
-      },
-      {
-        "branch": "fallback",
-        "model": "XGBoost",
-        "features": "base+engineered",
-        "cv_accuracy": 0.8683,
-        "cv_f1": 0.8966,
-        "cv_f1_std": 0.0293,
-        "cv_roc_auc": 0.9455
-      },
-      {
-        "branch": "fallback",
-        "model": "XGBoost",
-        "features": "base+engineered+month",
-        "cv_accuracy": 0.8758,
-        "cv_f1": 0.9025,
-        "cv_f1_std": 0.0255,
-        "cv_roc_auc": 0.9462
-      }
-    ]
-  },
+  ],
   "holdout": {
-    "overall": {
-      "n": 100,
-      "accuracy": 1.0,
-      "f1": 1.0,
-      "precision": 1.0,
-      "recall": 1.0,
-      "confusion_matrix": [
-        [
-          37,
-          0
-        ],
-        [
-          0,
-          63
-        ]
+    "n": 100,
+    "accuracy": 0.9,
+    "f1": 0.921875,
+    "precision": 0.9076923076923077,
+    "recall": 0.9365079365079365,
+    "confusion_matrix": [
+      [
+        31,
+        6
       ],
-      "roc_auc": 1.0
-    },
-    "pm10_measured_rows": {
-      "n": 95,
-      "accuracy": 1.0,
-      "f1": 1.0,
-      "precision": 1.0,
-      "recall": 1.0,
-      "confusion_matrix": [
-        [
-          37,
-          0
-        ],
-        [
-          0,
-          58
-        ]
+      [
+        4,
+        59
       ]
-    },
-    "pm10_missing_rows": {
-      "n": 5,
-      "accuracy": 1.0,
-      "f1": 1.0,
-      "precision": 1.0,
-      "recall": 1.0,
-      "confusion_matrix": [
-        [
-          0,
-          0
-        ],
-        [
-          0,
-          5
-        ]
-      ]
-    },
-    "weather_only_all_rows": {
-      "n": 100,
-      "accuracy": 0.9,
-      "f1": 0.921875,
-      "precision": 0.9076923076923077,
-      "recall": 0.9365079365079365,
-      "confusion_matrix": [
-        [
-          31,
-          6
-        ],
-        [
-          4,
-          59
-        ]
-      ],
-      "roc_auc": 0.9695409695409695
-    }
+    ],
+    "roc_auc": 0.9695409695409695
   },
   "cross_validation": {
     "accuracy": {
-      "mean": 0.9967999999999999,
-      "std": 0.004664761515876244
+      "mean": 0.8996,
+      "std": 0.02505673562138533
     },
     "f1": {
-      "mean": 0.9974396722360924,
-      "std": 0.0037326383990430065
+      "mean": 0.9208131773450846,
+      "std": 0.019331308767394473
     },
     "roc_auc": {
-      "mean": 0.9982228238425183,
-      "std": 0.003580258564086655
+      "mean": 0.9712040417812914,
+      "std": 0.011432558386197103
     }
   },
-  "weather_only_permutation_importance": {
+  "permutation_importance": {
     "Temperature_C": 0.03956232151559348,
     "Humidity_Pct": 0.055373836682966984,
     "Wind_Speed_kmh": 0.11756481070090508,
@@ -447,7 +297,6 @@
   },
   "test_predictions": {
     "rows": 100,
-    "predicted_storms": 65,
-    "rows_using_fallback": 4
+    "predicted_storms": 68
   }
 }

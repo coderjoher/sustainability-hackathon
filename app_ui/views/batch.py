@@ -1,5 +1,384 @@
+"""Batch predict page: upload a CSV of readings, get a prediction for every row."""
+from __future__ import annotations
+
+import io
+import re
+from html import escape
+
+import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
+from app_ui import components as ui
+from app_ui import data, theme
+from dustcore import config as C
+from dustcore.cleaning import clean, normalize_governorate
+
+STATE = "batch_current"        # dict describing the file whose results are shown
+LAST_FILE = "batch_last_file"  # file_id of the last upload we processed
+ERROR = "batch_error"          # message for an upload we could not use
+
+ID, DATE, GOV, PM10 = C.ID_COL, C.DATE_COL, C.GOV_COL, C.PM10
+MODEL_INPUTS = [c for c in data.INPUTS if c != PM10]   # what the model reads (PM10 is not used)
+EXPECTED = [ID, DATE, GOV] + MODEL_INPUTS + [PM10]
+PRED_COLS = ["Dust_Storm", "Probability", "Risk_Level"]
+RISK_ORDER = ["High", "Moderate", "Low"]
+
+# Lower-case, letters-and-digits-only header -> canonical column name.
+_ALIASES = {re.sub(r"[^a-z0-9]", "", c.lower()): c for c in EXPECTED}
+_ALIASES.update({
+    "id": ID, "recordid": ID, "record": ID, "date": DATE, "day": DATE,
+    "governorate": GOV, "province": GOV, "gov": GOV, "region": GOV,
+    "temperature": "Temperature_C", "temp": "Temperature_C", "temperaturec": "Temperature_C",
+    "humidity": "Humidity_Pct", "humiditypct": "Humidity_Pct", "humidity%": "Humidity_Pct",
+    "windspeed": "Wind_Speed_kmh", "wind": "Wind_Speed_kmh", "windspeedkmh": "Wind_Speed_kmh",
+    "pressure": "Pressure_hPa", "pressurehpa": "Pressure_hPa",
+    "ndvi": "NDVI_Index", "ndviindex": "NDVI_Index",
+    "pm10": PM10, "pm10ugm3": PM10,
+})
+
+_CSS = """<style>
+.dw-cols td:first-child{font-weight:600;white-space:nowrap}
+.dw-cols td{font-size:.86rem;padding:.42rem .5rem}
+.dw-cols th{padding:.4rem .5rem}
+.dw-fixed{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.dw-source{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.dw-source .t{font-size:1rem;color:var(--ink);margin:0}
+.dw-source .t b{font-weight:600}
+.dw-risk .l{display:block;margin-bottom:.15rem}
+</style>"""
+
+
+# ---------------------------------------------------------------- loading and validation
+
+class UploadProblem(Exception):
+    """A file we cannot use. The message is shown to the person as-is."""
+
+
+def _read_csv(raw: bytes) -> pd.DataFrame:
+    if not raw or not raw.strip():
+        raise UploadProblem("The file is empty. Export your readings as a CSV with a header row and try again.")
+    last = None
+    for enc in ("utf-8-sig", "cp1256", "latin-1"):
+        try:
+            return pd.read_csv(io.BytesIO(raw), encoding=enc, sep=None, engine="python")
+        except UnicodeDecodeError as e:
+            last = e
+        except pd.errors.EmptyDataError:
+            raise UploadProblem("The file has no rows. Add a header row and at least one row of readings.")
+        except Exception as e:  # parser errors, binary files renamed to .csv, ...
+            last = e
+            break
+    raise UploadProblem(
+        "This file could not be read as a CSV table. Make sure it is a plain CSV (comma separated, "
+        "one row per reading), not an Excel or zipped file. In Excel use File > Save As > CSV."
+        + (f" (Details: {str(last)[:140]})" if last else ""))
+
+
+def _label(col: str) -> str:
+    return data.INPUTS.get(col, ("PM10 dust",) if col == PM10 else (col,))[0]
+
+
+def _chance(p: float) -> str:
+    """Storm probability as text that never claims certainty."""
+    if pd.isna(p):
+        return ""
+    if p >= 0.995:
+        return ">99%"
+    if p < 0.005:
+        return "<1%"
+    return f"{p:.0%}"
+
+
+def _match_columns(df: pd.DataFrame) -> tuple[dict, list]:
+    """Map the file's headers to the columns the model knows. Returns (mapping, ignored)."""
+    mapping, ignored = {}, []
+    for col in df.columns:
+        key = re.sub(r"[^a-z0-9%]", "", str(col).lower())
+        canon = _ALIASES.get(key) or _ALIASES.get(key.replace("%", ""))
+        if canon and canon not in mapping.values():
+            mapping[col] = canon
+        else:
+            ignored.append(str(col))
+    return mapping, ignored
+
+
+def _prepare(raw: pd.DataFrame, source: str) -> dict:
+    """Validate a raw table and run the model. Raises UploadProblem with a helpful message."""
+    raw = raw.dropna(how="all").reset_index(drop=True)
+    mapping, ignored = _match_columns(raw)
+    if not mapping:
+        raise UploadProblem(
+            "None of the columns in this file are ones the model reads. Found: "
+            + ", ".join(map(str, raw.columns[:8])) + ("..." if len(raw.columns) > 8 else "")
+            + ". Use the column names in the table on the right, or start from the template CSV.")
+    if GOV not in mapping.values():
+        raise UploadProblem(
+            "The file has no Governorate column, so the model cannot tell where each reading is from. "
+            "Add a column named Governorate with one of: " + ", ".join(C.GOVERNORATES)
+            + " (English or Arabic spelling).")
+    if raw.empty:
+        raise UploadProblem("The file has a header but no rows of readings. Add at least one row.")
+
+    inputs = raw[list(mapping)].rename(columns=mapping)
+    missing = [c for c in MODEL_INPUTS if c not in inputs.columns]
+    for c in [GOV] + MODEL_INPUTS + [PM10]:
+        if c not in inputs.columns:
+            inputs[c] = None
+    _, report = clean(inputs, drop_duplicates=False)
+    result = data.run_predict(inputs)
+
+    # Results table: what the person sent (known columns) + the prediction.
+    shown = [c for c in EXPECTED if c in mapping.values()]
+    table = inputs[shown].copy()
+    for c in MODEL_INPUTS + [PM10]:
+        if c in table:
+            table[c] = pd.to_numeric(table[c], errors="coerce")
+    table.insert(table.columns.get_loc(GOV) + 1, "Governorate (matched)",
+                 inputs[GOV].map(normalize_governorate))
+    full = raw.copy()
+    for c in PRED_COLS:
+        table[c] = result[c].to_numpy()
+        full[c] = result[c].to_numpy()
+
+    return {"source": source, "rows": len(raw), "table": table, "full": full, "report": report,
+            "missing": missing, "ignored": ignored, "has_id": ID in mapping.values(),
+            "id_col": next((k for k, v in mapping.items() if v == ID), None)}
+
+
+def _load_test_file() -> None:
+    st.session_state[STATE] = _prepare(data.test_raw(), "the hackathon test file")
+    st.session_state[ERROR] = None
+
+
+def _use_test_file() -> None:
+    """Button callback: load the test file and give the uploader a fresh, empty slot."""
+    _load_test_file()
+    st.session_state["batch_upload_n"] = st.session_state.get("batch_upload_n", 0) + 1
+
+
+def _handle_upload(upload) -> None:
+    if upload is None or st.session_state.get(LAST_FILE) == upload.file_id:
+        return
+    st.session_state[LAST_FILE] = upload.file_id
+    try:
+        st.session_state[STATE] = _prepare(_read_csv(upload.getvalue()), upload.name)
+        st.session_state[ERROR] = None
+    except UploadProblem as e:
+        st.session_state[ERROR] = (upload.name, str(e))
+    except Exception as e:  # never show a traceback
+        st.session_state[ERROR] = (upload.name, "Something in this file stopped the model from running. "
+                                   f"Check that numbers are plain numbers and try again. (Details: {str(e)[:160]})")
+
+
+def _template_csv() -> bytes:
+    sample = data.test_raw().head(2).copy()
+    return sample.reindex(columns=EXPECTED).to_csv(index=False).encode("utf-8")
+
+
+# ---------------------------------------------------------------- display pieces
+
+def _columns_table() -> str:
+    desc = {
+        ID: ("Your own row label, copied to the results", "Optional"),
+        DATE: ("Day of the reading, e.g. 2025-06-14", "Optional"),
+        GOV: ("Anbar, Baghdad, Basra, Dhi Qar or Nineveh (Arabic is fine)", "Required"),
+    }
+    for c in MODEL_INPUTS:
+        label, unit = data.INPUTS[c][0], data.INPUTS[c][1]
+        desc[c] = (f"{label} ({unit})" if unit else label, "Recommended")
+    desc[PM10] = ("PM10 dust (µg/m³). Kept in your results but not used: the model forecasts from weather",
+                  "Not used")
+    rows = "".join(
+        f"<tr><td>{escape(c)}</td><td>{escape(d)}</td><td>"
+        + (ui.pill("Required", "warning") if need == "Required" else ui.chip(need))
+        + "</td></tr>"
+        for c, (d, need) in desc.items())
+    return (f'<div class="dw-scroll"><table class="dw-table dw-cols"><thead><tr><th>Column</th><th>What it holds</th>'
+            f'<th>Needed?</th></tr></thead><tbody>{rows}</tbody></table></div>')
+
+
+def _risk_tile(level: str, n: int, total: int) -> str:
+    share = f"{n / total:.0%} of rows" if total else ""
+    return (f'<div class="dw-tile dw-risk"><span class="l">{ui.risk_pill(level)}</span>'
+            f'<p class="v">{n}</p><p class="h">{share}</p></div>')
+
+
+def _storms_chart(table: pd.DataFrame) -> go.Figure:
+    t = theme.tokens()
+    g = (table.groupby("Governorate (matched)")["Dust_Storm"].agg(["sum", "count"])
+         .rename(columns={"sum": "storms", "count": "rows"}).sort_values(["storms", "rows"]))
+    labels = [f"{int(s)} of {int(n)}  (" + ("all" if s == n else "none" if s == 0 else _chance(s / n)) + ")"
+              for s, n in zip(g["storms"], g["rows"])]
+    fig = go.Figure(go.Bar(
+        x=g["storms"], y=g.index, orientation="h", marker=dict(color=t["storm"], line_width=0),
+        text=labels, textposition="outside", cliponaxis=False, textfont=dict(color=t["ink"], size=12),
+        hovertemplate="%{y}<br>%{x} storms predicted<extra></extra>",
+    ))
+    layout = theme.plotly_layout(height=70 + 42 * len(g), bargap=0.4, showlegend=False,
+                                 margin=dict(l=8, r=8, t=8, b=36))
+    layout["xaxis"] = dict(layout["xaxis"], range=[0, max(1, g["storms"].max()) * 1.45],
+                           title=dict(text="Rows predicted as dust storm"), rangemode="tozero")
+    layout["yaxis"] = dict(layout["yaxis"], showgrid=False, automargin=True, tickfont=dict(color=t["ink"], size=13))
+    fig.update_layout(**layout)
+    return fig
+
+
+def _fixed_line(cur: dict) -> str:
+    r = cur["report"]
+    n_gov = r.get("governorate_values_fixed", 0) - r.get("governorate_unknown", 0)
+    n_bad = sum(v for k, v in r.get("outliers_set_to_nan", {}).items() if k != PM10)
+    present = [c for c in MODEL_INPUTS if c not in cur["missing"]]
+    n_fill = sum(r.get("missing_after_outlier_removal", {}).get(c, 0) for c in present)
+    n_unknown = r.get("governorate_unknown", 0)
+    chips = [
+        ui.chip(f"{max(n_gov, 0)} governorate names matched to a standard spelling"),
+        ui.chip(f"{n_bad} impossible values ignored"),
+        ui.chip(f"{n_fill} blank or ignored weather values filled with typical values"),
+    ]
+    out = ('<div class="dw-fixed"><span class="dw-sub" style="margin:0;color:var(--ink)"><b>What was fixed in your file</b></span>'
+           + "".join(chips) + "</div>")
+    if n_unknown:
+        out += ('<div class="dw-fixed">' + ui.pill(f"{n_unknown} rows have a governorate we do not recognise", "warning")
+                + '<span class="dw-sub" style="margin:0">They are still predicted, using weather only for location.</span></div>')
+    return out
+
+
+# ---------------------------------------------------------------- page
 
 def render() -> None:
-    st.info("The batch page is being built.")
+    st.html(_CSS)
+    if STATE not in st.session_state:
+        _load_test_file()
+
+    ui.show(ui.heading(
+        "Predict many readings at once",
+        "Upload a CSV with one weather reading per row and get a dust storm forecast for every row. "
+        "The hackathon test file is loaded so you can see how it works.",
+        eyebrow="Batch predict",
+    ))
+
+    left, right = st.columns([1, 1.15], gap="medium")
+    with left, st.container(key="card_batch_start"):
+        ui.show(ui.heading("1. Choose your data", "Upload your own file, or go back to the hackathon test file."))
+        upload = st.file_uploader("Upload a CSV file of readings", type=["csv"], key=f"batch_upload_{st.session_state.get('batch_upload_n', 0)}",
+                                  help="One row per reading. Extra columns are ignored.")
+        _handle_upload(upload)
+        st.button("Use the hackathon test file", icon=":material/dataset:", key="batch_use_test",
+                  width="stretch", on_click=_use_test_file)
+        st.download_button("Download a template CSV", _template_csv(), file_name="dust_watch_template.csv",
+                           mime="text/csv", icon=":material/download:", key="batch_template", width="stretch",
+                           help="The column header plus two example rows. Fill it in and upload it.")
+        ui.show('<div class="dw-inset" style="margin-top:4px"><p class="dw-sub" style="margin:0">'
+                '<b style="color:var(--ink)">What happens to your file:</b> governorate names are matched '
+                '(English or Arabic, any case), impossible values such as 70 °C are ignored, and blanks are '
+                'filled with typical values. Every row gets a prediction; no row is dropped. The file stays '
+                'in this browser session only.</p></div>')
+    with right, st.container(key="card_batch_columns"):
+        ui.show(ui.heading("Columns we read", "Names are matched loosely (case and spaces do not matter). "
+                           "Missing values are fine.") + _columns_table())
+
+    err = st.session_state.get(ERROR)
+    cur = st.session_state[STATE]
+    if err:
+        st.error(f"**We could not use {err[0]}.** {err[1]}", icon=":material/error:")
+
+    st.space("small")
+
+    # ---- where the results come from
+    with st.container(key="card_batch_source"):
+        ui.show(
+            '<div class="dw-source"><p class="t">Showing predictions for <b>'
+            f'{escape(cur["source"])}</b> ({cur["rows"]} rows).</p>'
+            + (ui.pill("Sample data: upload your own CSV above to replace it", "neutral")
+               if cur["source"] == "the hackathon test file" else ui.pill("Your file", "good"))
+            + "</div>" + _fixed_line(cur)
+        )
+        notes = []
+        if cur["missing"]:
+            names = ", ".join(_label(c) for c in cur["missing"])
+            notes.append(f"Not found in your file: {names}. These are treated as missing and filled "
+                         "with typical values, so predictions are less certain.")
+        if cur["ignored"]:
+            notes.append("Ignored columns (not used by the model): " + ", ".join(cur["ignored"][:10])
+                         + ("..." if len(cur["ignored"]) > 10 else "") + ".")
+        for n in notes:
+            ui.show(f'<p class="dw-sub">{escape(n)}</p>')
+
+    table = cur["table"]
+    total = len(table)
+    storms = int(table["Dust_Storm"].sum())
+    risk = table["Risk_Level"].value_counts()
+
+    st.space("small")
+    ui.show(ui.tiles(
+        ui.tile("Rows predicted", f"{total}"),
+        ui.tile("Dust storms predicted", f"{storms}", unit=f"{storms / total:.0%}" if total else "",
+                hint="Rows with storm probability of 50% or more"),
+        *[_risk_tile(lv, int(risk.get(lv, 0)), total) for lv in RISK_ORDER],
+        ui.tile("Average storm chance", _chance(table["Probability"].mean()) if total else "–",
+                hint="Mean predicted probability across all rows"),
+    ))
+    st.space("small")
+
+    # ---- chart + downloads
+    c1, c2 = st.columns([1.6, 1], gap="medium")
+    with c1, st.container(key="card_batch_chart"):
+        ui.show(ui.heading("Predicted dust storms by governorate",
+                           "Number of rows predicted as a storm, out of the rows from that governorate."))
+        st.plotly_chart(_storms_chart(table), theme=None, config=theme.PLOTLY_CONFIG, key="batch_chart")
+    with c2, st.container(key="card_batch_download"):
+        ui.show(ui.heading("Download", "Get the predictions as a CSV file."))
+        st.download_button("Download full results (CSV)", cur["full"].to_csv(index=False).encode("utf-8"),
+                           file_name="dust_predictions_full.csv", mime="text/csv", icon=":material/download:",
+                           key="batch_dl_full", width="stretch", type="primary",
+                           help="Every column of your file plus Dust_Storm, Probability, Risk_Level.")
+        if cur["has_id"]:
+            sub = pd.DataFrame({ID: cur["full"][cur["id_col"]], "Dust_Storm": cur["full"]["Dust_Storm"]})
+            st.download_button("Download submission format (Record_ID, Dust_Storm)",
+                               sub.to_csv(index=False).encode("utf-8"), file_name="submission_track1.csv",
+                               mime="text/csv", icon=":material/download:", key="batch_dl_sub", width="stretch",
+                               help="Two columns, as the hackathon submission asks for.")
+        else:
+            ui.show('<p class="dw-sub">Add a Record_ID column to your file to also get the two-column '
+                    'submission format.</p>')
+        ui.show('<p class="dw-sub" style="margin-top:.6rem"><b style="color:var(--ink)">Risk levels:</b> '
+                'Low under 40%, Moderate 40 to 75%, High 75% or more storm probability.</p>')
+
+    st.space("small")
+
+    # ---- results table
+    with st.container(key="card_batch_table"):
+        ui.show(ui.heading("Every row", "Filter by risk level or governorate. Click a column header to sort."))
+        f1, f2 = st.columns([1, 1.3], gap="medium")
+        with f1:
+            levels = st.pills("Risk level", RISK_ORDER, selection_mode="multi", default=RISK_ORDER,
+                              key="batch_f_risk")
+        with f2:
+            govs = sorted(table["Governorate (matched)"].dropna().unique())
+            chosen = st.multiselect("Governorate", govs, default=[], key="batch_f_gov",
+                                    placeholder="All governorates")
+        view = table[table["Risk_Level"].isin(levels or [])]
+        if chosen:
+            view = view[view["Governorate (matched)"].isin(chosen)]
+        view = (view.sort_values("Probability", ascending=False)
+                .assign(Dust_Storm=view["Dust_Storm"].map({1: "Dust storm", 0: "No storm"}),
+                        Probability=view["Probability"].map(_chance)))
+        st.caption(f"{len(view)} of {total} rows shown")
+        config = {
+            "Dust_Storm": st.column_config.TextColumn("Prediction"),
+            "Probability": st.column_config.TextColumn("Storm chance",
+                                                       help="Predicted probability of a dust storm. Rows are "
+                                                            "sorted from most to least likely."),
+            "Risk_Level": st.column_config.TextColumn("Risk level"),
+            PM10: st.column_config.NumberColumn("PM10 (not used)"),
+        }
+        for c in MODEL_INPUTS:
+            label, unit = data.INPUTS[c][0], data.INPUTS[c][1]
+            config[c] = st.column_config.NumberColumn(f"{label} ({unit})" if unit else label)
+        config[GOV] = st.column_config.TextColumn("Governorate (as written)")
+        config["Governorate (matched)"] = st.column_config.TextColumn("Governorate")
+        order = [c for c in [ID, "Governorate (matched)", "Dust_Storm", "Probability", "Risk_Level", DATE]
+                 + MODEL_INPUTS + [PM10, GOV] if c in view.columns]
+        st.dataframe(view, hide_index=True, width="stretch", height=min(560, 38 + 35 * max(len(view), 1)),
+                     column_config=config, column_order=order, placeholder="–")
