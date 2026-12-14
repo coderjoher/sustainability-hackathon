@@ -289,8 +289,10 @@ def render() -> None:
     with st.container(key="card_batch_source"):
         ui.show(
             '<div class="dw-source"><p class="t">Showing predictions for <b>'
-            f'{escape(cur["source"])}</b> ({cur["rows"]} rows).</p>'
-            + (ui.pill("Sample data: upload your own CSV above to replace it", "neutral")
+            f'{escape(cur["source"])}</b> ({cur["rows"]} rows).'
+            + (" Upload your own CSV above to replace it." if cur["source"] == "the hackathon test file" else "")
+            + "</p>"
+            + (ui.pill("Sample data", "neutral")
                if cur["source"] == "the hackathon test file" else ui.pill("Your file", "good"))
             + "</div>" + _fixed_line(cur)
         )

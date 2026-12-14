@@ -110,16 +110,16 @@ def _comparison_chart(candidates: list[dict], selected: dict) -> go.Figure | Non
         x=df["cv_f1"], y=df["model"], orientation="h",
         marker=dict(color=t["calm"], opacity=[1.0 if s else 0.45 for s in is_sel], line_width=0),
         error_x=dict(type="data", array=std, color=t["muted"], thickness=1.5, width=4),
-        hovertemplate="%{y}<br>F1 %{x:.3f}<extra></extra>",
+        customdata=std, hovertemplate="%{y}<br>F1 %{x:.3f} ± %{customdata:.3f}<extra></extra>",
     ))
     for (_, r), sd, sel in zip(df.iterrows(), std, is_sel):
-        label = f"{r['cv_f1']:.3f} ± {sd:.3f}"
+        label = f"{r['cv_f1']:.3f}"
         fig.add_annotation(x=1.04, y=r["model"], xref="x", yref="y", xanchor="left", showarrow=False,
                            text=f"<b>{label}</b>" if sel else label,
                            font=dict(color=t["ink"] if sel else t["muted"], size=12))
     layout = theme.plotly_layout(height=70 + 48 * len(df), bargap=0.4, showlegend=False,
                                  margin=dict(l=8, r=8, t=8, b=36))
-    layout["xaxis"] = dict(layout["xaxis"], range=[0, 1.33], tickvals=[0, 0.25, 0.5, 0.75, 1.0],
+    layout["xaxis"] = dict(layout["xaxis"], range=[0, 1.2], tickvals=[0, 0.25, 0.5, 0.75, 1.0],
                            title=dict(text="Cross-validated F1 (1.0 = perfect)"), fixedrange=True)
     layout["yaxis"] = dict(layout["yaxis"], showgrid=False, automargin=True, fixedrange=True,
                            tickfont=dict(color=t["ink"], size=13), tickvals=df["model"].tolist(),
@@ -143,7 +143,7 @@ def _importance_chart(importance: dict) -> go.Figure:
     lo, hi = float(df["v"].min()), float(df["v"].max())
     layout = theme.plotly_layout(height=70 + 38 * len(df), bargap=0.4, showlegend=False,
                                  margin=dict(l=8, r=8, t=8, b=36))
-    layout["xaxis"] = dict(layout["xaxis"], range=[min(0, lo) - 0.02, max(hi, 0.01) * 1.25 + 0.01],
+    layout["xaxis"] = dict(layout["xaxis"], range=[(lo - 0.04) if lo < 0 else -0.005, max(hi, 0.01) * 1.25 + 0.01],
                            title=dict(text="Drop in F1 when this input is scrambled"),
                            zeroline=True, zerolinecolor=t["muted"], fixedrange=True)
     layout["yaxis"] = dict(layout["yaxis"], showgrid=False, automargin=True, fixedrange=True,
