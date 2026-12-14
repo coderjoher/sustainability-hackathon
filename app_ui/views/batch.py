@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import re
+import time
 from html import escape
 
 import pandas as pd
@@ -163,7 +164,16 @@ def _handle_upload(upload) -> None:
         return
     st.session_state[LAST_FILE] = upload.file_id
     try:
-        st.session_state[STATE] = _prepare(_read_csv(upload.getvalue()), upload.name)
+        with st.status(f"Analysing {upload.name}", expanded=True) as status:
+            steps = ["Reading the file", "Matching governorate names", "Checking for impossible values",
+                     "Forecasting every row"]
+            for step in steps[:-1]:
+                st.write(step)
+                time.sleep(0.35)
+            st.write(steps[-1])
+            result = _prepare(_read_csv(upload.getvalue()), upload.name)
+            status.update(label=f"Done: {result['rows']} rows forecast", state="complete", expanded=False)
+        st.session_state[STATE] = result
         st.session_state[ERROR] = None
     except UploadProblem as e:
         st.session_state[ERROR] = (upload.name, str(e))
@@ -199,12 +209,6 @@ def _columns_table() -> str:
             f'<th>Needed?</th></tr></thead><tbody>{rows}</tbody></table></div>')
 
 
-def _risk_tile(level: str, n: int, total: int) -> str:
-    share = f"{n / total:.0%} of rows" if total else ""
-    return (f'<div class="dw-tile dw-risk"><span class="l">{ui.risk_pill(level)}</span>'
-            f'<p class="v">{n}</p><p class="h">{share}</p></div>')
-
-
 def _storms_chart(table: pd.DataFrame) -> go.Figure:
     t = theme.tokens()
     g = (table.groupby("Governorate (matched)")["Dust_Storm"].agg(["sum", "count"])
@@ -222,6 +226,71 @@ def _storms_chart(table: pd.DataFrame) -> go.Figure:
                            title=dict(text="Rows predicted as dust storm"), rangemode="tozero",
                            tickformat="d", dtick=1 if g["storms"].max() <= 8 else None, fixedrange=True)
     layout["yaxis"] = dict(layout["yaxis"], showgrid=False, automargin=True, tickfont=dict(color=t["ink"], size=13))
+    fig.update_layout(**layout)
+    return fig
+
+
+
+def _insights(table: pd.DataFrame) -> list[tuple[str, str, str, str]]:
+    """Up to three plain-language findings: (illustration, label, headline, detail)."""
+    out = []
+    known = table[table["Governorate (matched)"] != "Not recognised"]
+    g = known.groupby("Governorate (matched)")["Dust_Storm"].agg(["sum", "count"])
+    if len(g):
+        g["share"] = g["sum"] / g["count"]
+        hot = g.sort_values(["share", "count"], ascending=[False, False]).iloc[0]
+        out.append((art.icon_hotspot(), "Most at risk", hot.name,
+                    f"{int(hot['sum'])} of {int(hot['count'])} rows predicted as a storm."))
+        if len(g) > 1:
+            calm = g.sort_values(["share", "count"], ascending=[True, False]).iloc[0]
+            out.append((art.icon_calm(), "Calmest", calm.name,
+                        f"{int(calm['sum'])} of {int(calm['count'])} rows predicted as a storm."))
+    storm, calm_rows = table[table["Dust_Storm"] == 1], table[table["Dust_Storm"] == 0]
+    if len(storm) and len(calm_rows):
+        diffs = []
+        for c, unit in [("Wind_Speed_kmh", "km/h"), ("Humidity_Pct", "%"), ("NDVI_Index", ""), ("Temperature_C", "°C")]:
+            if c in table and table[c].notna().any():
+                a, b = storm[c].median(), calm_rows[c].median()
+                spread = table[c].std() or 1
+                if pd.notna(a) and pd.notna(b):
+                    diffs.append((abs(a - b) / spread, c, a, b, unit))
+        if diffs:
+            _, c, a, b, unit = max(diffs)
+            fmt = (lambda v: f"{v:.2f}") if c == "NDVI_Index" else (lambda v: f"{v:.0f}")
+            u = f" {unit}" if unit else ""
+            out.append((art.icon_signal(), "Clearest signal", data.INPUTS[c][0],
+                        f"Typical {fmt(a)}{u} on storm rows, {fmt(b)}{u} on calm rows."))
+    return out
+
+
+def _legend(counts: dict, total: int) -> str:
+    rows = []
+    for level in RISK_ORDER:
+        n = int(counts.get(level, 0))
+        pct = n / total * 100 if total else 0
+        color = {"High": "var(--critical)", "Moderate": "var(--warning)", "Low": "var(--good)"}[level]
+        rows.append(f'<div class="row">{ui.risk_pill(level)}<div class="meter"><i style="width:{pct:.1f}%;background:{color}"></i></div>'
+                    f'<span class="n">{n}<small>{pct:.0f}%</small></span></div>')
+    return '<div class="dw-legend">' + "".join(rows) + "</div>"
+
+
+def _chance_chart(table: pd.DataFrame) -> go.Figure:
+    """How many rows fall in each 10-point band of storm chance, coloured by risk level."""
+    t = theme.tokens()
+    edges = [i / 10 for i in range(11)]
+    bands = pd.cut(table["Probability"].clip(0, 0.9999), bins=edges, right=False, labels=False)
+    counts = bands.value_counts().reindex(range(10), fill_value=0)
+    labels = [f"{i * 10}–{i * 10 + 10}" if i < 9 else "90+" for i in range(10)]
+    colors = [t["good"] if (i + .5) / 10 < .4 else t["warning"] if (i + .5) / 10 < .75 else t["critical"] for i in range(10)]
+    fig = go.Figure(go.Bar(x=labels, y=counts.values, marker=dict(color=colors, line_width=0),
+                           text=[str(v) if v else "" for v in counts.values], textposition="outside",
+                           cliponaxis=False, textfont=dict(color=t["ink"], size=12),
+                           hovertemplate="%{x}% storm chance<br>%{y} rows<extra></extra>"))
+    layout = theme.plotly_layout(height=300, bargap=0.25, showlegend=False, margin=dict(l=48, r=8, t=20, b=40))
+    layout["yaxis"] = dict(layout["yaxis"], title=dict(text="Rows"), rangemode="tozero", tickformat="d", automargin=True,
+                           range=[0, max(1, counts.max()) * 1.2], fixedrange=True)
+    layout["xaxis"] = dict(layout["xaxis"], title=dict(text="Storm chance (%)"), showgrid=False, fixedrange=True,
+                           tickangle=0, tickfont=dict(color=t["muted"], size=11))
     fig.update_layout(**layout)
     return fig
 
@@ -341,39 +410,67 @@ def render() -> None:
     risk = table["Risk_Level"].value_counts()
 
     st.space("small")
-    ui.show(ui.tiles(
-        ui.tile("Rows predicted", f"{total}"),
-        ui.tile("Dust storms predicted", f"{storms}", unit=f"{storms / total:.0%}" if total else "",
-                hint="Rows with storm probability of 50% or more"),
-        *[_risk_tile(lv, int(risk.get(lv, 0)), total) for lv in RISK_ORDER],
-        ui.tile("Average storm chance", _chance(table["Probability"].mean()) if total else "–",
-                hint="Mean predicted probability across all rows"),
-    ))
+    st.html(art.ANALYTICS_CSS)
+    avg = _chance(table["Probability"].mean()) if total else "–"
+    with st.container(key="hero_batch_results"):
+        ring, summary = st.columns([1, 1.7], gap="large", vertical_alignment="center")
+        with ring:
+            ui.show(art.risk_ring({k: int(risk.get(k, 0)) for k in RISK_ORDER}, total, storms))
+        with summary:
+            share = f"{storms / total:.0%}" if total else "0%"
+            ui.show(
+                '<p class="dw-eyebrow">Results</p>'
+                f'<p class="dw-summary">{storms} of {total} rows ({share}) look like dust storm days.</p>'
+                '<p class="dw-sub">Each row is placed in a risk level by its storm chance: '
+                'Low under 40%, Moderate 40 to 75%, High 75% or more.</p>'
+                + '<div style="height:12px"></div>' + _legend(risk, total)
+                + '<div class="dw-minis">'
+                f'<div class="dw-mini"><p class="l">Rows analysed</p><p class="v">{total}</p></div>'
+                f'<div class="dw-mini"><p class="l">Average storm chance</p><p class="v">{avg}</p></div>'
+                '</div>'
+            )
+
+    found = _insights(table)
+    if found:
+        st.space("small")
+        ui.show('<div class="dw-insights">' + "".join(
+            f'<div class="dw-insight">{img}<div><p class="k">{escape(k)}</p><p class="v">{escape(v)}</p>'
+            f'<p class="d">{escape(d)}</p></div></div>' for img, k, v, d in found) + "</div>")
+
     st.space("small")
 
-    # ---- chart + downloads
-    c1, c2 = st.columns([1.6, 1], gap="medium")
+    # ---- charts
+    c1, c2 = st.columns(2, gap="medium")
     with c1, st.container(key="card_batch_chart"):
         ui.show(ui.heading("Predicted dust storms by governorate",
-                           "Number of rows predicted as a storm, out of the rows from that governorate."))
+                           "Rows predicted as a storm, out of the rows from that governorate."))
         st.plotly_chart(_storms_chart(table), theme=None, config=theme.PLOTLY_CONFIG, key="batch_chart")
-    with c2, st.container(key="card_batch_download"):
-        ui.show(ui.heading("Download", "Get the predictions as a CSV file."))
-        st.download_button("Download full results (CSV)", cur["full"].to_csv(index=False).encode("utf-8"),
-                           file_name="dust_predictions_full.csv", mime="text/csv", icon=":material/download:",
-                           key="batch_dl_full", width="stretch", type="primary",
-                           help="Every column of your file plus Dust_Storm, Probability, Risk_Level.")
-        if cur["has_id"]:
-            sub = pd.DataFrame({ID: cur["full"][cur["id_col"]], "Dust_Storm": cur["full"]["Dust_Storm"]})
-            st.download_button("Download submission format (Record_ID, Dust_Storm)",
-                               sub.to_csv(index=False).encode("utf-8"), file_name="submission_track1.csv",
-                               mime="text/csv", icon=":material/download:", key="batch_dl_sub", width="stretch",
-                               help="Two columns, as the hackathon submission asks for.")
-        else:
-            ui.show('<p class="dw-sub">Add a Record_ID column to your file to also get the two-column '
-                    'submission format.</p>')
-        ui.show('<p class="dw-sub" style="margin-top:.6rem"><b style="color:var(--ink)">Risk levels:</b> '
-                'Low under 40%, Moderate 40 to 75%, High 75% or more storm probability.</p>')
+    with c2, st.container(key="card_batch_chance"):
+        ui.show(ui.heading("How sure the forecasts are",
+                           "Rows grouped by storm chance. Bars near the edges are confident calls."))
+        st.plotly_chart(_chance_chart(table), theme=None, config=theme.PLOTLY_CONFIG, key="batch_chance")
+
+    st.space("small")
+
+    # ---- downloads
+    with st.container(key="card_batch_download"):
+        d0, d1, d2 = st.columns([1.3, 1, 1], gap="medium", vertical_alignment="center")
+        with d0:
+            ui.show(ui.heading("Download the results", "Every column of your file plus the forecast."))
+        with d1:
+            st.download_button("Download full results (CSV)", cur["full"].to_csv(index=False).encode("utf-8"),
+                               file_name="dust_predictions_full.csv", mime="text/csv", icon=":material/download:",
+                               key="batch_dl_full", width="stretch", type="primary",
+                               help="Every column of your file plus Dust_Storm, Probability, Risk_Level.")
+        with d2:
+            if cur["has_id"]:
+                sub = pd.DataFrame({ID: cur["full"][cur["id_col"]], "Dust_Storm": cur["full"]["Dust_Storm"]})
+                st.download_button("Download submission format", sub.to_csv(index=False).encode("utf-8"),
+                                   file_name="submission_track1.csv", mime="text/csv", icon=":material/download:",
+                                   key="batch_dl_sub", width="stretch",
+                                   help="Two columns, Record_ID and Dust_Storm, as the hackathon submission asks for.")
+            else:
+                ui.show('<p class="dw-sub">Add a Record_ID column to also get the two-column submission format.</p>')
 
     st.space("small")
 

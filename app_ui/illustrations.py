@@ -170,3 +170,102 @@ CSS = """<style>
 .dw-hero-sub{font-size:1.02rem;color:var(--muted);line-height:1.5;margin:0;max-width:34rem}
 @media (max-width:760px){.st-key-hero_batch_intro [data-testid="stHorizontalBlock"]{gap:.75rem!important}.dw-steps{grid-template-columns:1fr}.dw-hero-title{font-size:1.6rem}.dw-illus.hero{margin:0 auto}}
 </style>"""
+
+
+# ---------------------------------------------------------------- analytics
+
+def risk_ring(counts: dict, total: int, storms: int) -> str:
+    """Donut of High / Moderate / Low rows, with the number of predicted storms in the middle."""
+    c = _palette()
+    colors = {"High": c["critical"], "Moderate": c["warning"], "Low": c["good"]}
+    r, cx, cy, w = 78, 110, 110, 22
+    circ = 2 * 3.14159265 * r
+    gap = 3 if sum(1 for v in counts.values() if v) > 1 else 0
+    arcs, offset = [], 0.0
+    for level in ["High", "Moderate", "Low"]:
+        n = counts.get(level, 0)
+        if not n or not total:
+            continue
+        length = circ * n / total
+        arcs.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{colors[level]}" stroke-width="{w}" '
+                    f'stroke-dasharray="{max(length - gap, 0.1):.2f} {circ:.2f}" stroke-dashoffset="{-offset:.2f}" '
+                    f'transform="rotate(-90 {cx} {cy})"/>')
+        offset += length
+    font = 'font-family="Outfit, Segoe UI, Arial, sans-serif"'
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220" width="220" height="220">{_MOTION}
+<circle cx="{cx}" cy="{cy}" r="{r + 26}" fill="{c['surface2']}"/>
+<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{c['line']}" stroke-width="{w}"/>
+{''.join(arcs)}
+<circle cx="{cx}" cy="{cy}" r="{r - w / 2 - 6}" fill="{c['surface']}"/>
+<text x="{cx}" y="{cy + 10}" text-anchor="middle" {font} font-size="40" font-weight="700" fill="{c['ink']}">{storms}</text>
+<text x="{cx}" y="{cy + 32}" text-anchor="middle" {font} font-size="12" fill="{c['muted']}">of {total} rows</text>
+<text x="{cx}" y="{cy - 30}" text-anchor="middle" {font} font-size="11" font-weight="600" letter-spacing="1" fill="{c['muted']}">STORMS</text>
+</svg>"""
+    parts = ", ".join(f"{counts.get(k, 0)} {k.lower()} risk" for k in ["High", "Moderate", "Low"])
+    return _img(svg, f"Ring chart: {storms} of {total} rows predicted as dust storms; {parts}", "ring")
+
+
+def _icon(body: str) -> str:
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">{_MOTION}{body}</svg>'
+
+
+def icon_hotspot() -> str:
+    """Dust cloud over a dune: the governorate most at risk."""
+    c = _palette()
+    body = f"""<circle cx="48" cy="48" r="46" fill="{c['surface2']}"/>
+<path d="M8 74 C26 62 42 66 54 70 S78 64 90 68 V96 H8Z" fill="{c['sand'][1]}"/>
+<g fill="{c['storm']}" opacity=".85"><circle cx="38" cy="44" r="14"/><circle cx="54" cy="38" r="17"/><circle cx="66" cy="48" r="12"/>
+<rect x="30" y="44" width="44" height="16" rx="8"/></g>
+{_particles(c, 6, 22, 30, 50, 34)}
+<path class="w" d="M14 30 H34 c6 0 6 -8 0 -8" fill="none" stroke="{c['muted']}" stroke-width="2.5" stroke-linecap="round"/>"""
+    return _img(_icon(body), "Illustration: dust cloud", "icon")
+
+
+def icon_calm() -> str:
+    """Sun over green plants: the calmest governorate."""
+    c = _palette()
+    body = f"""<circle cx="48" cy="48" r="46" fill="{c['surface2']}"/>
+<circle cx="62" cy="34" r="12" fill="{c['sun']}"/>
+<path d="M8 74 C30 66 54 66 90 72 V96 H8Z" fill="{c['sand'][0]}"/>
+<g class="bob"><path d="M36 74 V52" stroke="{c['good']}" stroke-width="3" stroke-linecap="round"/>
+<path d="M36 60 C26 58 24 50 26 46 C34 46 38 52 36 60Z" fill="{c['good']}"/>
+<path d="M36 56 C44 52 48 46 46 40 C38 42 34 48 36 56Z" fill="{c['good']}" opacity=".8"/></g>
+<path d="M56 74 V62" stroke="{c['good']}" stroke-width="3" stroke-linecap="round"/>
+<path d="M56 66 C50 64 48 58 50 56 C56 56 58 60 56 66Z" fill="{c['good']}"/>"""
+    return _img(_icon(body), "Illustration: sun and green plants", "icon")
+
+
+def icon_signal() -> str:
+    """Wind sock and wind lines: what sets storm rows apart."""
+    c = _palette()
+    body = f"""<circle cx="48" cy="48" r="46" fill="{c['surface2']}"/>
+<path d="M26 80 V22" stroke="{c['ink']}" stroke-width="3.5" stroke-linecap="round"/>
+<g class="bob"><path d="M28 24 L70 30 L70 44 L28 48 Z" fill="{c['storm']}"/>
+<path d="M42 26 V46 M56 28 V45" stroke="{c['surface']}" stroke-width="4"/></g>
+<g fill="none" stroke="{c['calm']}" stroke-width="3" stroke-linecap="round">
+<path class="w" d="M44 60 H76 c7 0 7 -9 0 -9"/><path class="w" style="animation-delay:-1.2s" d="M40 70 H66"/></g>"""
+    return _img(_icon(body), "Illustration: wind sock in strong wind", "icon")
+
+
+ANALYTICS_CSS = """<style>
+.dw-illus.ring{max-width:220px;margin:0 auto}
+.dw-illus.icon{width:64px;height:64px;flex:none}
+.dw-legend{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dw-legend .row{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px}
+.dw-legend .row .meter{height:8px;border-radius:999px;background:var(--surface2);overflow:hidden}
+.dw-legend .row .meter i{display:block;height:100%;border-radius:999px}
+.dw-legend .row .n{font-weight:600;color:var(--ink);min-width:4.5rem;text-align:right}
+.dw-legend .row .n small{color:var(--muted);font-weight:400;margin-left:.25rem}
+.dw-summary{font-size:1.5rem;line-height:1.3;font-weight:600;color:var(--ink);margin:.2rem 0 .4rem;text-wrap:balance}
+.dw-insights{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.dw-insight{background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:18px;box-shadow:var(--shadow);
+  display:flex;gap:14px;align-items:flex-start;min-width:0}
+.dw-insight .k{font-size:.78rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0}
+.dw-insight .v{font-size:1.3rem;font-weight:600;color:var(--ink);margin:.15rem 0 .2rem;line-height:1.2}
+.dw-insight .d{font-size:.9rem;color:var(--muted);margin:0;line-height:1.4}
+.dw-minis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.dw-mini{background:var(--surface2);border-radius:14px;padding:10px 12px}
+.dw-mini .l{font-size:.8rem;color:var(--muted);margin:0}
+.dw-mini .v{font-size:1.2rem;font-weight:600;color:var(--ink);margin:0}
+@media (max-width:760px){.dw-insights{grid-template-columns:1fr}.dw-summary{font-size:1.25rem}}
+</style>"""
