@@ -27,7 +27,7 @@ LOGO = '<div class="dw-logo" aria-hidden="true"><i></i><i></i><i></i></div>'
 brand, nav, switch = st.columns([3, 6, 1.6], vertical_alignment="center")
 with brand:
     ui.show(f'<div class="dw-brand">{LOGO}<div><b>Iraq Dust Watch</b>'
-            f'<span>Dust storm early warning for Iraqi governorates</span></div></div>')
+            f'<span>Dust storm early warning</span></div></div>')
 with nav:
     view = st.segmented_control("Page", list(VIEWS), default="Batch predict", key="nav", required=True,
                                 label_visibility="collapsed", bind="query-params")

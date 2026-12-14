@@ -172,9 +172,7 @@ h1,h2,h3,h4{letter-spacing:-.01em}
 .st-key-theme_switch button{background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);color:var(--ink)}
 
 :focus-visible{outline:2px solid var(--calm);outline-offset:2px}
-.dw-brand span{white-space:nowrap}
 @media (max-width:640px){.dw-big{font-size:3.2rem}.block-container{padding-left:1rem;padding-right:1rem}
-  .dw-brand span{white-space:normal}
-  .st-key-nav [data-testid="stButtonGroup"]{border-radius:20px}
+  .st-key-nav [data-testid="stButtonGroup"],.st-key-nav [data-testid="stButtonGroup"]>div{border-radius:20px;flex-wrap:wrap!important;overflow:visible!important}
   .st-key-nav button{padding:.4rem .7rem;font-size:.9rem}}
 """
