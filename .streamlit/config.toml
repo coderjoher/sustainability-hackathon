@@ -1,0 +1,29 @@
+# Iraq Dust Watch - Streamlit theme. Light and dark palettes are both defined, so the
+# in-app theme button (and Streamlit's own Settings menu) can switch between them.
+[theme]
+font = "Outfit:https://fonts.googleapis.com/css2?family=Outfit:wght@300..700&display=swap, sans-serif"
+baseRadius = "14px"
+buttonRadius = "full"
+showWidgetBorder = false
+
+[theme.light]
+primaryColor = "#257de0"
+backgroundColor = "#eef1f6"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#131820"
+borderColor = "#e3e8ef"
+dataframeHeaderBackgroundColor = "#f4f6fa"
+
+[theme.dark]
+primaryColor = "#338ced"
+backgroundColor = "#0e131a"
+secondaryBackgroundColor = "#171e28"
+textColor = "#eef2f7"
+borderColor = "#2a3443"
+dataframeHeaderBackgroundColor = "#1e2733"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
