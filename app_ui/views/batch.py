@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from app_ui import components as ui
+from app_ui import illustrations as art
 from app_ui import data, theme
 from dustcore import config as C
 from dustcore.cleaning import clean, normalize_governorate
@@ -252,16 +253,41 @@ def render() -> None:
     if STATE not in st.session_state:
         _load_test_file()
 
-    ui.show(ui.heading(
-        "Predict many readings at once",
-        "Upload a CSV with one weather reading per row and get a dust storm forecast for every row. "
-        "The hackathon test file is loaded so you can see how it works.",
-        eyebrow="Batch predict",
-    ))
+    st.html(art.CSS)
+    with st.container(key="hero_batch_intro"):
+        text, picture = st.columns([1, 1.15], gap="large", vertical_alignment="center")
+        with text:
+            ui.show(
+                '<p class="dw-eyebrow">Batch predict</p>'
+                '<p class="dw-hero-title">Forecast dust storms for a whole file at once</p>'
+                '<p class="dw-hero-sub">Upload a CSV with one weather reading per row and get a storm risk '
+                'for every row. The hackathon test file is already loaded, so you can see the results below.</p>'
+                '<div class="dw-hero-chips">'
+                + ui.chip("CSV in, forecast out") + ui.chip("English or Arabic names")
+                + ui.chip("No row is dropped") + "</div>"
+            )
+        with picture:
+            ui.show(art.hero_scene())
+
+    st.space("small")
+    ui.show(
+        '<div class="dw-steps">'
+        f'<div class="dw-step"><div class="art">{art.step_upload()}</div>'
+        '<h4><span class="n">1</span>Upload your readings</h4>'
+        '<p>A CSV file with a governorate and the weather for each row.</p></div>'
+        f'<div class="dw-step"><div class="art">{art.step_clean()}</div>'
+        '<h4><span class="n">2</span>We tidy the data</h4>'
+        '<p>Names are matched, impossible values ignored and gaps filled.</p></div>'
+        f'<div class="dw-step"><div class="art">{art.step_forecast()}</div>'
+        '<h4><span class="n">3</span>Get a risk for every row</h4>'
+        '<p>Low, Moderate or High, ready to filter and download.</p></div>'
+        '</div>'
+    )
+    st.space("small")
 
     left, right = st.columns([1, 1.15], gap="medium")
     with left, st.container(key="card_batch_start"):
-        ui.show(ui.heading("1. Choose your data", "Upload your own file, or go back to the hackathon test file."))
+        ui.show(ui.heading("Choose your data", "Upload your own file, or go back to the hackathon test file."))
         upload = st.file_uploader("Upload a CSV file of readings", type=["csv"], key=f"batch_upload_{st.session_state.get('batch_upload_n', 0)}",
                                   help="One row per reading. Extra columns are ignored.")
         _handle_upload(upload)
