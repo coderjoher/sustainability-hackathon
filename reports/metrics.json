@@ -1,0 +1,302 @@
+{
+  "trained_at": "2026-12-14T08:13:49+00:00",
+  "cleaning": {
+    "rows_in": 512,
+    "duplicates_removed": 12,
+    "governorate_spellings_before": 24,
+    "governorate_spellings_after": 5,
+    "governorate_values_fixed": 70,
+    "governorate_unknown": 0,
+    "missing_before": {
+      "Temperature_C": 21,
+      "Humidity_Pct": 20,
+      "Wind_Speed_kmh": 22,
+      "Pressure_hPa": 22,
+      "NDVI_Index": 22,
+      "PM10_ug_m3": 22
+    },
+    "outliers_set_to_nan": {
+      "Temperature_C": 7,
+      "Humidity_Pct": 6,
+      "Wind_Speed_kmh": 7,
+      "Pressure_hPa": 0,
+      "NDVI_Index": 0,
+      "PM10_ug_m3": 0
+    },
+    "missing_after_outlier_removal": {
+      "Temperature_C": 28,
+      "Humidity_Pct": 26,
+      "Wind_Speed_kmh": 29,
+      "Pressure_hPa": 22,
+      "NDVI_Index": 22,
+      "PM10_ug_m3": 22
+    },
+    "rows_out": 500
+  },
+  "selected": {
+    "model": "Logistic Regression",
+    "features": "base",
+    "cv_f1": 0.9297410579793474,
+    "cv_accuracy": 0.9108333333333332
+  },
+  "candidates": [
+    {
+      "model": "Logistic Regression",
+      "features": "base",
+      "cv_accuracy": 0.9108,
+      "cv_f1": 0.9297,
+      "cv_f1_std": 0.0184,
+      "cv_roc_auc": 0.9726
+    },
+    {
+      "model": "Logistic Regression",
+      "features": "base+engineered",
+      "cv_accuracy": 0.9067,
+      "cv_f1": 0.9264,
+      "cv_f1_std": 0.0198,
+      "cv_roc_auc": 0.9722
+    },
+    {
+      "model": "Logistic Regression",
+      "features": "base+engineered+month",
+      "cv_accuracy": 0.9083,
+      "cv_f1": 0.9274,
+      "cv_f1_std": 0.0189,
+      "cv_roc_auc": 0.9717
+    },
+    {
+      "model": "KNN",
+      "features": "base",
+      "cv_accuracy": 0.88,
+      "cv_f1": 0.9047,
+      "cv_f1_std": 0.0331,
+      "cv_roc_auc": 0.9545
+    },
+    {
+      "model": "KNN",
+      "features": "base+engineered",
+      "cv_accuracy": 0.8858,
+      "cv_f1": 0.9098,
+      "cv_f1_std": 0.0237,
+      "cv_roc_auc": 0.9595
+    },
+    {
+      "model": "KNN",
+      "features": "base+engineered+month",
+      "cv_accuracy": 0.8875,
+      "cv_f1": 0.9117,
+      "cv_f1_std": 0.0303,
+      "cv_roc_auc": 0.9558
+    },
+    {
+      "model": "Random Forest",
+      "features": "base",
+      "cv_accuracy": 0.8692,
+      "cv_f1": 0.8968,
+      "cv_f1_std": 0.0311,
+      "cv_roc_auc": 0.9453
+    },
+    {
+      "model": "Random Forest",
+      "features": "base+engineered",
+      "cv_accuracy": 0.8775,
+      "cv_f1": 0.9049,
+      "cv_f1_std": 0.0241,
+      "cv_roc_auc": 0.9493
+    },
+    {
+      "model": "Random Forest",
+      "features": "base+engineered+month",
+      "cv_accuracy": 0.8733,
+      "cv_f1": 0.9017,
+      "cv_f1_std": 0.0265,
+      "cv_roc_auc": 0.9494
+    },
+    {
+      "model": "XGBoost",
+      "features": "base",
+      "cv_accuracy": 0.8808,
+      "cv_f1": 0.9058,
+      "cv_f1_std": 0.0317,
+      "cv_roc_auc": 0.9457
+    },
+    {
+      "model": "XGBoost",
+      "features": "base+engineered",
+      "cv_accuracy": 0.8683,
+      "cv_f1": 0.8966,
+      "cv_f1_std": 0.0293,
+      "cv_roc_auc": 0.9455
+    },
+    {
+      "model": "XGBoost",
+      "features": "base+engineered+month",
+      "cv_accuracy": 0.8758,
+      "cv_f1": 0.9025,
+      "cv_f1_std": 0.0255,
+      "cv_roc_auc": 0.9462
+    }
+  ],
+  "holdout": {
+    "n": 100,
+    "accuracy": 0.9,
+    "f1": 0.921875,
+    "precision": 0.9076923076923077,
+    "recall": 0.9365079365079365,
+    "confusion_matrix": [
+      [
+        31,
+        6
+      ],
+      [
+        4,
+        59
+      ]
+    ],
+    "roc_auc": 0.9695409695409695
+  },
+  "cross_validation": {
+    "accuracy": {
+      "mean": 0.8996,
+      "std": 0.02505673562138533
+    },
+    "f1": {
+      "mean": 0.9208131773450846,
+      "std": 0.019331308767394473
+    },
+    "roc_auc": {
+      "mean": 0.9712040417812914,
+      "std": 0.011432558386197103
+    }
+  },
+  "permutation_importance": {
+    "Temperature_C": 0.03956232151559348,
+    "Humidity_Pct": 0.055373836682966984,
+    "Wind_Speed_kmh": 0.11756481070090508,
+    "Pressure_hPa": -0.004839238845144367,
+    "NDVI_Index": 0.0025635995196858627,
+    "Governorate": 0.006123294244022867
+  },
+  "reference": {
+    "storm_rate_overall": 0.628,
+    "storm_rate_by_governorate": {
+      "Anbar": 0.96,
+      "Baghdad": 0.4923,
+      "Basra": 0.5481,
+      "Dhi Qar": 0.9639,
+      "Nineveh": 0.2048
+    },
+    "records_by_governorate": {
+      "Anbar": 100,
+      "Baghdad": 130,
+      "Basra": 104,
+      "Dhi Qar": 83,
+      "Nineveh": 83
+    },
+    "medians_by_governorate": {
+      "Anbar": {
+        "Temperature_C": 37.8,
+        "Humidity_Pct": 18.6,
+        "Wind_Speed_kmh": 28.9,
+        "Pressure_hPa": 1006.1,
+        "NDVI_Index": 0.112,
+        "PM10_ug_m3": 743.1
+      },
+      "Baghdad": {
+        "Temperature_C": 35.35,
+        "Humidity_Pct": 27.8,
+        "Wind_Speed_kmh": 23.9,
+        "Pressure_hPa": 1008.05,
+        "NDVI_Index": 0.258,
+        "PM10_ug_m3": 277.5
+      },
+      "Basra": {
+        "Temperature_C": 41.7,
+        "Humidity_Pct": 32.6,
+        "Wind_Speed_kmh": 26.4,
+        "Pressure_hPa": 1005.5,
+        "NDVI_Index": 0.212,
+        "PM10_ug_m3": 385.2
+      },
+      "Dhi Qar": {
+        "Temperature_C": 38.45,
+        "Humidity_Pct": 23.7,
+        "Wind_Speed_kmh": 29.3,
+        "Pressure_hPa": 1005.85,
+        "NDVI_Index": 0.164,
+        "PM10_ug_m3": 786.5
+      },
+      "Nineveh": {
+        "Temperature_C": 31.3,
+        "Humidity_Pct": 31.85,
+        "Wind_Speed_kmh": 21.35,
+        "Pressure_hPa": 1010.35,
+        "NDVI_Index": 0.343,
+        "PM10_ug_m3": 215.1
+      }
+    },
+    "observed_ranges": {
+      "Temperature_C": [
+        17.7,
+        59.7
+      ],
+      "Humidity_Pct": [
+        8.0,
+        62.1
+      ],
+      "Wind_Speed_kmh": [
+        5.0,
+        50.4
+      ],
+      "Pressure_hPa": [
+        992.7,
+        1021.2
+      ],
+      "NDVI_Index": [
+        0.03,
+        0.481
+      ],
+      "PM10_ug_m3": [
+        45.5,
+        1143.5
+      ]
+    },
+    "valid_ranges": {
+      "Temperature_C": [
+        -10.0,
+        60.0
+      ],
+      "Humidity_Pct": [
+        0.0,
+        100.0
+      ],
+      "Wind_Speed_kmh": [
+        0.0,
+        150.0
+      ],
+      "Pressure_hPa": [
+        900.0,
+        1100.0
+      ],
+      "NDVI_Index": [
+        0.0,
+        1.0
+      ],
+      "PM10_ug_m3": [
+        0.0,
+        5000.0
+      ]
+    },
+    "governorates": [
+      "Anbar",
+      "Baghdad",
+      "Basra",
+      "Dhi Qar",
+      "Nineveh"
+    ]
+  },
+  "test_predictions": {
+    "rows": 100,
+    "predicted_storms": 68
+  }
+}
