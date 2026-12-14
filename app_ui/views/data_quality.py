@@ -93,11 +93,15 @@ def _strip_chart(df: pd.DataFrame) -> go.Figure:
     """One panel per column, raw values (after step 1) with the impossible ones marked."""
     t = theme.tokens()
     cols = C.NUMERIC_COLS
-    fig = make_subplots(rows=1, cols=len(cols), subplot_titles=[_label(c) for c in cols],
-                        horizontal_spacing=0.07)
+    ncol = 3
+    nrow = -(-len(cols) // ncol)
+    fig = make_subplots(rows=nrow, cols=ncol, subplot_titles=[_label(c) for c in cols],
+                        horizontal_spacing=0.1, vertical_spacing=0.14)
     rng = np.random.default_rng(7)
     base_axis = theme.plotly_layout()["yaxis"]
-    for i, c in enumerate(cols, start=1):
+    for k, c in enumerate(cols):
+        i = k + 1
+        pos = dict(row=k // ncol + 1, col=k % ncol + 1)
         v = pd.to_numeric(df[c], errors="coerce").dropna()
         low, high = C.VALID_RANGES[c]
         bad = (v < low) | (v > high)
@@ -105,29 +109,29 @@ def _strip_chart(df: pd.DataFrame) -> go.Figure:
         fig.add_trace(go.Scatter(
             x=jit[~bad.values], y=v[~bad], mode="markers", name="Plausible value",
             marker=dict(size=5, color=t["calm"], opacity=0.45), legendgroup="ok", showlegend=i == 1,
-            hovertemplate=f"{escape(data.INPUTS[c][0])}: %{{y}}<extra></extra>"), row=1, col=i)
+            hovertemplate=f"{escape(data.INPUTS[c][0])}: %{{y}}<extra></extra>"), **pos)
         fig.add_trace(go.Scatter(
             x=jit[bad.values] * 0.4 - 0.2, y=v[bad], mode="markers", name="Impossible value (set to missing)",
             marker=dict(size=10, color=t["storm"], line=dict(color=t["surface"], width=1.5)),
             legendgroup="bad", showlegend=i == 1, cliponaxis=False,
             hovertemplate=f"{escape(data.INPUTS[c][0])}: %{{y}} (outside {_num(low)} to {_num(high)})<extra></extra>"),
-            row=1, col=i)
+            **pos)
         uniq = v[bad].value_counts().sort_index()
         if len(uniq):
             fig.add_trace(go.Scatter(
                 x=[0.1] * len(uniq), y=uniq.index.tolist(), mode="text", showlegend=False, hoverinfo="skip",
                 text=[_num(x) + (f" ×{n}" if n > 1 else "") for x, n in uniq.items()],
                 textposition="middle right", textfont=dict(color=t["ink"], size=11), cliponaxis=False),
-                row=1, col=i)
+                **pos)
         # Edges of the valid range that fall inside the panel, as thin dashed lines.
         top, bottom = max(v.max(), high if bad.any() else v.max()), min(v.min(), low if bad.any() else v.min())
         for edge in (low, high):
             if bottom <= edge <= top:
-                fig.add_hline(y=edge, line=dict(color=t["muted"], width=1, dash="dot"), row=1, col=i)
-        fig.update_xaxes(range=[-0.5, 1.0], visible=False, fixedrange=True, row=1, col=i)
-        fig.update_yaxes(dict(base_axis), fixedrange=True, automargin=True, row=1, col=i)
-    fig.update_layout(**theme.plotly_layout(height=400, margin=dict(l=40, r=8, t=80, b=8)))
-    fig.update_layout(legend=dict(y=1.16))
+                fig.add_hline(y=edge, line=dict(color=t["muted"], width=1, dash="dot"), **pos)
+        fig.update_xaxes(range=[-0.5, 1.0], visible=False, fixedrange=True, **pos)
+        fig.update_yaxes(dict(base_axis), fixedrange=True, automargin=True, **pos)
+    fig.update_layout(**theme.plotly_layout(height=640, margin=dict(l=40, r=8, t=80, b=8)))
+    fig.update_layout(legend=dict(y=1.08))
     fig.update_annotations(font=dict(color=t["muted"], size=12))
     return fig
 
@@ -150,7 +154,7 @@ def _missing_chart(before: dict, after: dict) -> go.Figure:
     fig.update_layout(**theme.plotly_layout(
         barmode="stack", height=320, margin=dict(l=8, r=30, t=40, b=8), bargap=0.4,
         legend=dict(base["legend"], traceorder="normal"),
-        xaxis=dict(base["xaxis"], title=dict(text="Missing cells (total after step 3 at the end of each bar)"),
+        xaxis=dict(base["xaxis"], title=dict(text="Missing cells (total shown at the end of each bar)"),
                    range=[0, max(total) * 1.15 if total else 1], fixedrange=True, automargin=True),
         yaxis=dict(base["yaxis"], autorange="reversed", fixedrange=True, showgrid=False, automargin=True),
     ))
