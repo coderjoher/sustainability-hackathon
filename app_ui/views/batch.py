@@ -135,7 +135,7 @@ def _prepare(raw: pd.DataFrame, source: str) -> dict:
         if c in table:
             table[c] = pd.to_numeric(table[c], errors="coerce")
     table.insert(table.columns.get_loc(GOV) + 1, "Governorate (matched)",
-                 inputs[GOV].map(normalize_governorate))
+                 inputs[GOV].map(normalize_governorate).replace("Unknown", "Not recognised"))
     full = raw.copy()
     for c in PRED_COLS:
         table[c] = result[c].to_numpy()
@@ -187,7 +187,7 @@ def _columns_table() -> str:
     for c in MODEL_INPUTS:
         label, unit = data.INPUTS[c][0], data.INPUTS[c][1]
         desc[c] = (f"{label} ({unit})" if unit else label, "Recommended")
-    desc[PM10] = ("PM10 dust (µg/m³). Kept in your results but not used: the model forecasts from weather",
+    desc[PM10] = ("PM10 dust (µg/m³). Kept in your results; PM10 is not used by the model",
                   "Not used")
     rows = "".join(
         f"<tr><td>{escape(c)}</td><td>{escape(d)}</td><td>"
@@ -218,7 +218,8 @@ def _storms_chart(table: pd.DataFrame) -> go.Figure:
     layout = theme.plotly_layout(height=70 + 42 * len(g), bargap=0.4, showlegend=False,
                                  margin=dict(l=8, r=8, t=8, b=36))
     layout["xaxis"] = dict(layout["xaxis"], range=[0, max(1, g["storms"].max()) * 1.45],
-                           title=dict(text="Rows predicted as dust storm"), rangemode="tozero")
+                           title=dict(text="Rows predicted as dust storm"), rangemode="tozero",
+                           tickformat="d", dtick=1 if g["storms"].max() <= 8 else None, fixedrange=True)
     layout["yaxis"] = dict(layout["yaxis"], showgrid=False, automargin=True, tickfont=dict(color=t["ink"], size=13))
     fig.update_layout(**layout)
     return fig
@@ -239,7 +240,7 @@ def _fixed_line(cur: dict) -> str:
     out = ('<div class="dw-fixed"><span class="dw-sub" style="margin:0;color:var(--ink)"><b>What was fixed in your file</b></span>'
            + "".join(chips) + "</div>")
     if n_unknown:
-        out += ('<div class="dw-fixed">' + ui.pill(f"{n_unknown} rows have a governorate we do not recognise", "warning")
+        out += ('<div class="dw-fixed">' + ui.pill(f"{n_unknown} row{'s have' if n_unknown != 1 else ' has'} a governorate we do not recognise", "warning")
                 + '<span class="dw-sub" style="margin:0">They are still predicted, using weather only for location.</span></div>')
     return out
 
@@ -281,7 +282,8 @@ def render() -> None:
     err = st.session_state.get(ERROR)
     cur = st.session_state[STATE]
     if err:
-        st.error(f"**We could not use {err[0]}.** {err[1]}", icon=":material/error:")
+        st.error(f"**We could not use {err[0]}.** {err[1]}\n\nThe results below are still from "
+                 f"{cur['source']}.", icon=":material/error:")
 
     st.space("small")
 

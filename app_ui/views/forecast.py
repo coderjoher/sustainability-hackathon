@@ -236,7 +236,7 @@ def _prob_scale(p: float) -> str:
 <div class="fc-scale" role="img" aria-label="Chance {_pct(p)} percent. Low below 40, moderate 40 to 75, high from 75.">
   <div class="track"><div class="fill" style="width:{pct:.1f}%"></div></div>
   <div class="tick" style="left:40%"></div><div class="tick" style="left:75%"></div>
-  <div class="dot" style="left:{pct:.1f}%"></div>
+  <div class="dot" style="left:{min(98.5, max(1.5, pct)):.1f}%"></div>
   <div class="labels">
     <span class="l" style="left:0">0%<br>Low</span>
     <span style="left:40%"><b>40%</b><br>Moderate from here</span>

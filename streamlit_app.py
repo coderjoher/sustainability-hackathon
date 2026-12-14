@@ -15,11 +15,11 @@ theme.inject_css()
 
 # Page name -> module in app_ui/views (imported only when the page is opened).
 VIEWS = {
+    "Batch predict": "batch",
     "Forecast": "forecast",
     "Governorates": "governorates",
     "Data quality": "data_quality",
     "Model": "model",
-    "Batch predict": "batch",
 }
 
 LOGO = '<div class="dw-logo" aria-hidden="true"><i></i><i></i><i></i></div>'
@@ -27,12 +27,12 @@ LOGO = '<div class="dw-logo" aria-hidden="true"><i></i><i></i><i></i></div>'
 brand, nav, switch = st.columns([3, 6, 1.6], vertical_alignment="center")
 with brand:
     ui.show(f'<div class="dw-brand">{LOGO}<div><b>Iraq Dust Watch</b>'
-            f'<span>Dust storm early warning for Iraqi governorates</span></div></div>')
+            f'<span>Dust storm early warning</span></div></div>')
 with nav:
-    view = st.segmented_control("Page", list(VIEWS), default="Forecast", key="nav", required=True,
+    view = st.segmented_control("Page", list(VIEWS), default="Batch predict", key="nav", required=True,
                                 label_visibility="collapsed", bind="query-params")
 with switch:
     theme.theme_button()
 
 st.space("small")
-importlib.import_module(f"app_ui.views.{VIEWS[view or 'Forecast']}").render()
+importlib.import_module(f"app_ui.views.{VIEWS[view or 'Batch predict']}").render()

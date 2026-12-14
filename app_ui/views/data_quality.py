@@ -262,7 +262,7 @@ def render() -> None:
             bad = sorted(v[(v < low) | (v > high)].tolist())
             found = (f'<span class="dq-bad">{escape(", ".join(_num(x) for x in bad))}</span>'
                      if bad else '<span class="dw-muted">none</span>')
-            rows += (f'<tr><td>{escape(_label(c))}</td><td class="num">{_num(low)} to {_num(high)}</td>'
+            rows += (f'<tr><td>{escape(_label(c))}</td><td class="num" style="white-space:nowrap">{_num(low)} to {_num(high)}</td>'
                      f'<td>{found}</td><td class="num">{len(bad)}</td></tr>')
         ui.show(f'<div class="dw-scroll"><table class="dw-table"><thead><tr><th>Measurement</th>'
                 f'<th class="num">Valid range</th><th>Impossible values found</th><th class="num">Count</th>'

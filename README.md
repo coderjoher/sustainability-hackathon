@@ -86,11 +86,11 @@ the hackathon website mentions `predictions.csv`, so an identical copy is provid
 
 A Streamlit app with light and dark mode:
 
+- **Batch predict**: upload a CSV and download predictions.
 - **Forecast**: pick a governorate, set the readings, see the storm risk and the reasons.
 - **Governorates**: compare the five governorates, seasonality, vegetation and dust.
 - **Data quality**: what was wrong in the raw data and how it was cleaned.
 - **Model**: scores, algorithm comparison, confusion matrices.
-- **Batch predict**: upload a CSV and download predictions.
 
 Run it locally:
 
