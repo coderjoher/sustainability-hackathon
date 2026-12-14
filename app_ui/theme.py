@@ -119,7 +119,12 @@ h1,h2,h3,h4{letter-spacing:-.01em}
 
 /* ---------- brand ---------- */
 .dw-brand{display:flex;align-items:center;gap:.7rem}
-.dw-brand svg{flex:none}
+.dw-logo{flex:none;width:40px;height:40px;border-radius:12px;background:var(--ink);display:flex;flex-direction:column;
+  justify-content:center;gap:4px;padding:0 9px}
+.dw-logo i{display:block;height:3px;border-radius:3px}
+.dw-logo i:nth-child(1){width:62%;background:var(--storm)}
+.dw-logo i:nth-child(2){width:100%;background:var(--surface)}
+.dw-logo i:nth-child(3){width:42%;background:var(--calm)}
 .dw-brand b{font-size:1.25rem;font-weight:600;color:var(--ink);line-height:1.1;display:block}
 .dw-brand span{font-size:.8rem;color:var(--muted)}
 

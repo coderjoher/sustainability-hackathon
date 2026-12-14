@@ -22,11 +22,7 @@ VIEWS = {
     "Batch predict": "batch",
 }
 
-LOGO = """<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
-<rect width="40" height="40" rx="12" fill="var(--ink)"/>
-<path d="M9 15h15a4 4 0 1 0-4-4" fill="none" stroke="var(--storm)" stroke-width="2.6" stroke-linecap="round"/>
-<path d="M9 21h21a4 4 0 1 1-4 4" fill="none" stroke="var(--surface)" stroke-width="2.6" stroke-linecap="round"/>
-<path d="M9 27h9" fill="none" stroke="var(--calm)" stroke-width="2.6" stroke-linecap="round"/></svg>"""
+LOGO = '<div class="dw-logo" aria-hidden="true"><i></i><i></i><i></i></div>'
 
 brand, nav, switch = st.columns([3, 6, 1.6], vertical_alignment="center")
 with brand:
